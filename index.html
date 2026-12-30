@@ -319,8 +319,16 @@
       0% { transform: translateX(-160%) skewX(-22deg); }
       55%, 100% { transform: translateX(260%) skewX(-22deg); }
     }
+    @keyframes neonIndeterminateBar {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(260%); }
+    }
     .neon-toast-pop {
       animation: neonToastPop 0.36s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+    .neon-loading-bar {
+      width: 45%;
+      animation: neonIndeterminateBar 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
     }
     .neon-holo-spin {
       animation: neonHoloBorderSpin 4s linear infinite;
@@ -1701,10 +1709,11 @@ D. Speedometer`;
     // ========================================================================
     function App() {
       const [activeMode, setActiveMode] = useState('studio');
-      const [quizTitle, setQuizTitle] = useState('Latihan Soal Pengetahuan Umum');
-      const [rawText, setRawText] = useState(SAMPLE_QUIZ_TEXT);
-      const [questions, setQuestions] = useState(() => parseQuizText(SAMPLE_QUIZ_TEXT));
+      const [quizTitle, setQuizTitle] = useState('');
+      const [rawText, setRawText] = useState('');
+      const [questions, setQuestions] = useState([]);
       const [isParsingFile, setIsParsingFile] = useState(false);
+      const [parsingFileName, setParsingFileName] = useState('');
 
       // State Bank Soal Lokal (IndexedDB)
       const [savedQuizzes, setSavedQuizzes] = useState([]);
@@ -1717,9 +1726,11 @@ D. Speedometer`;
       const [aiProgressText, setAiProgressText] = useState('');
       const [hasUnsavedTextChanges, setHasUnsavedTextChanges] = useState(false);
       const [needsSaveBeforeStart, setNeedsSaveBeforeStart] = useState(false);
+      const [hasKeyUpdate, setHasKeyUpdate] = useState(false);
       const [toast, setToast] = useState(null);
       const [showPdfTips, setShowPdfTips] = useState(false);
       const [showRawEditor, setShowRawEditor] = useState(false);
+      const [iconLoadError, setIconLoadError] = useState(false);
       const [cardFilter, setCardFilter] = useState('all');
       const [editingQuestionId, setEditingQuestionId] = useState(null);
       const [keptMissingImageIds, setKeptMissingImageIds] = useState(() => new Set());
@@ -1868,6 +1879,8 @@ D. Speedometer`;
 
           setQuestions(mergedWithImages);
           setHasUnsavedTextChanges(false);
+          setNeedsSaveBeforeStart(true);
+          setHasKeyUpdate(true);
           setCardFilter('all');
           setEditingQuestionId(null);
           showToast(
@@ -1898,6 +1911,8 @@ D. Speedometer`;
         setQuestions(updatedQuestions);
         setRawText(formatQuestionsToText(updatedQuestions));
         setHasUnsavedTextChanges(false);
+        setNeedsSaveBeforeStart(true);
+        setHasKeyUpdate(true);
         setEditingQuestionId(null);
 
         if (shouldKeepImageCard) {
@@ -1944,14 +1959,47 @@ D. Speedometer`;
         }
       };
 
+      const handleClearQuestionKey = (questionId) => {
+        const updatedQuestions = questions.map((q) => {
+          if (q.id !== questionId) return q;
+          return {
+            ...q,
+            correctKey: null,
+            keySource: null,
+            keySourceDetail: null
+          };
+        });
+        setQuestions(updatedQuestions);
+        setRawText(formatQuestionsToText(updatedQuestions));
+        setHasUnsavedTextChanges(false);
+        setNeedsSaveBeforeStart(true);
+        setHasKeyUpdate(true);
+        setEditingQuestionId(null);
+        setKeptMissingImageIds((prev) => {
+          if (!prev.has(questionId)) return prev;
+          const next = new Set(prev);
+          next.delete(questionId);
+          return next;
+        });
+      };
+
       const handleFileUpload = async (event) => {
-        const file = event.target.files?.[0];
+        const inputEl = event.target;
+        const file = inputEl?.files?.[0];
         if (!file) return;
 
         const fileName = file.name.toLowerCase();
         const cleanTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
 
+        const startedAt = Date.now();
+        let pendingToast = null;
+
+        setParsingFileName(file.name);
         setIsParsingFile(true);
+
+        // Beri jeda singkat agar animasi loading langsung tampil sebelum proses baca file dimulai
+        await new Promise((resolve) => setTimeout(resolve, 90));
+
         try {
           if (fileName.endsWith('.txt')) {
             const text = await file.text();
@@ -1963,60 +2011,87 @@ D. Speedometer`;
               setCurrentSavedId(null);
               setHasUnsavedTextChanges(false);
               setNeedsSaveBeforeStart(false);
+              setHasKeyUpdate(false);
               setCardFilter('all');
               setShowRawEditor(false);
               setEditingQuestionId(null);
-              showToast(`File "${file.name}" berhasil dibaca (${parsed.length} soal).`, 'success');
+              pendingToast = {
+                message: `File "${file.name}" berhasil dibaca (${parsed.length} soal).`,
+                type: 'success'
+              };
             } else {
-              showToast(
-                'Tidak ditemukan soal PG di file teks ini. Pastikan format nomor dan opsi A-D rapi.',
-                'error'
-              );
+              pendingToast = {
+                message:
+                  'Tidak ditemukan soal PG di file teks ini. Pastikan format nomor dan opsi A-D rapi.',
+                type: 'error'
+              };
             }
           } else if (fileName.endsWith('.docx')) {
             if (!window.JSZip) {
-              showToast('Pustaka pembaca Word (.docx) belum siap. Muat ulang halaman.', 'error');
-              return;
-            }
-            const buffer = await file.arrayBuffer();
-            const parsed = await parseDocxWithJSZip(buffer);
-            if (parsed.length > 0) {
-              const imgCount = parsed.filter((q) => q.images && q.images.length > 0).length;
-              setQuizTitle(cleanTitle || 'Latihan Soal');
-              setQuestions(parsed);
-              setRawText(formatQuestionsToText(parsed));
-              setCurrentSavedId(null);
-              setHasUnsavedTextChanges(false);
-              setNeedsSaveBeforeStart(false);
-              setCardFilter('all');
-              setShowRawEditor(false);
-              setEditingQuestionId(null);
-              showToast(
-                imgCount > 0
-                  ? `File "${file.name}" berhasil dibaca! (${parsed.length} soal, termasuk ${imgCount} soal bergambar).`
-                  : `File "${file.name}" berhasil dibaca! (${parsed.length} soal ditemukan).`,
-                'success'
-              );
+              pendingToast = {
+                message: 'Pustaka pembaca Word (.docx) belum siap. Muat ulang halaman.',
+                type: 'error'
+              };
             } else {
-              showToast(
-                'Soal pilihan ganda belum terbaca dari dokumen Word ini. Cek format penomoran & opsi A-D.',
-                'error'
-              );
+              const buffer = await file.arrayBuffer();
+              const parsed = await parseDocxWithJSZip(buffer);
+              if (parsed.length > 0) {
+                const imgCount = parsed.filter((q) => q.images && q.images.length > 0).length;
+                setQuizTitle(cleanTitle || 'Latihan Soal');
+                setQuestions(parsed);
+                setRawText(formatQuestionsToText(parsed));
+                setCurrentSavedId(null);
+                setHasUnsavedTextChanges(false);
+                setNeedsSaveBeforeStart(false);
+                setHasKeyUpdate(false);
+                setCardFilter('all');
+                setShowRawEditor(false);
+                setEditingQuestionId(null);
+                pendingToast = {
+                  message:
+                    imgCount > 0
+                      ? `File "${file.name}" berhasil dibaca! (${parsed.length} soal, termasuk ${imgCount} soal bergambar).`
+                      : `File "${file.name}" berhasil dibaca! (${parsed.length} soal ditemukan).`,
+                  type: 'success'
+                };
+              } else {
+                pendingToast = {
+                  message:
+                    'Soal pilihan ganda belum terbaca dari dokumen Word ini. Cek format penomoran & opsi A-D.',
+                  type: 'error'
+                };
+              }
             }
           } else if (fileName.endsWith('.pdf')) {
             setShowPdfTips(true);
-            showToast(
-              'File PDF perlu diubah dulu ke Word (.docx) agar soal & gambarnya terbaca rapi. Lihat panduan cepat di bawah tombol unggah ya!',
-              'info'
-            );
+            pendingToast = {
+              message:
+                'File PDF perlu diubah dulu ke Word (.docx) agar soal & gambarnya terbaca rapi. Lihat panduan cepat di bawah tombol unggah ya!',
+              type: 'info'
+            };
           } else {
-            showToast('Format file belum didukung. Gunakan file Word (.docx) atau Teks (.txt).', 'error');
+            pendingToast = {
+              message: 'Format file belum didukung. Gunakan file Word (.docx) atau Teks (.txt).',
+              type: 'error'
+            };
           }
         } catch (err) {
-          showToast(`Gagal membaca file: ${err?.message || 'File rusak atau tidak valid.'}`, 'error');
+          pendingToast = {
+            message: `Gagal membaca file: ${err?.message || 'File rusak atau tidak valid.'}`,
+            type: 'error'
+          };
         } finally {
+          // Pastikan animasi proses terlihat jelas minimal ~650ms agar user tahu file benar-benar diproses
+          const elapsed = Date.now() - startedAt;
+          if (elapsed < 650) {
+            await new Promise((resolve) => setTimeout(resolve, 650 - elapsed));
+          }
           setIsParsingFile(false);
-          event.target.value = '';
+          setParsingFileName('');
+          if (inputEl) inputEl.value = '';
+          if (pendingToast) {
+            showToast(pendingToast.message, pendingToast.type);
+          }
         }
       };
 
@@ -2120,6 +2195,7 @@ D. Speedometer`;
           const remainingMissing = updatedQuestions.filter((q) => !q.correctKey).length;
           if (filledCount > 0) {
             setNeedsSaveBeforeStart(true);
+            setHasKeyUpdate(true);
           }
 
           if (imageItems.length > 0) {
@@ -2136,31 +2212,28 @@ D. Speedometer`;
             setCardFilter('all');
             showToast(
               <>
-                <AiGroqLabel /> berhasil melengkapi <strong>{filledCount} kunci jawaban</strong>! Klik "Simpan Soal &amp; Jawaban ke HP" dulu ya untuk membuka tombol Mulai.
+                <AiGroqLabel /> berhasil melengkapi <strong>{filledCount} kunci jawaban</strong>! Klik "Update ke HP" dulu ya untuk mengaktifkan tombol Mulai Kerjakan Soal.
               </>,
               'success'
             );
           } else if (filledCount > 0) {
+            setCardFilter('missing');
             showToast(
               <>
                 <AiGroqLabel /> berhasil melengkapi <strong>{filledCount} kunci jawaban</strong>. Masih ada{' '}
-                <strong>{remainingMissing} soal</strong> belum terjawab—silakan coba lagi atau isi manual.
+                <strong>{remainingMissing} soal</strong> yang belum terjawab—silakan lengkapi manual ya.
               </>,
               'info'
             );
           } else {
             showToast(
-              <>
-                <AiGroqLabel /> belum berhasil menemukan kunci jawaban baru. Silakan coba lagi beberapa saat.
-              </>,
+              'AI belum berhasil menemukan kunci jawaban baru. Silakan coba lagi atau isi secara manual.',
               'error'
             );
           }
         } catch (err) {
           showToast(
-            <>
-              Gagal menghubungi <AiGroqLabel />: {err?.message || 'Periksa koneksi internet kamu.'}
-            </>,
+            `Gagal menghubungi AI Groq: ${err?.message || 'Periksa koneksi internet dan coba lagi.'}`,
             'error'
           );
         } finally {
@@ -2169,16 +2242,41 @@ D. Speedometer`;
         }
       };
 
-      // Simpan ke HP tanpa pop-up notifikasi; langsung buka tombol Mulai berwarna biru
+      // Bantu buat judul unik bernomor (2), (3), dst. jika nama soal sudah ada di Bank Soal
+      const getUniqueQuizTitle = (rawTitle, existingList, excludeId = null) => {
+        const base = (rawTitle || 'Latihan Soal Tanpa Judul').trim();
+        const existingTitles = new Set(
+          (existingList || [])
+            .filter((item) => !excludeId || item.id !== excludeId)
+            .map((item) => (item.title || '').trim().toLowerCase())
+        );
+
+        if (!existingTitles.has(base.toLowerCase())) {
+          return base;
+        }
+
+        const cleanBase = base.replace(/\s*\(\d+\)$/, '').trim();
+        let counter = 2;
+        let candidate = `${cleanBase} (${counter})`;
+        while (existingTitles.has(candidate.toLowerCase())) {
+          counter += 1;
+          candidate = `${cleanBase} (${counter})`;
+        }
+        return candidate;
+      };
+
+      // Simpan ke HP tanpa pop-up notifikasi; otomatis beri nomor (2), (3) jika judul sudah ada
       const handleSaveCurrentQuiz = async () => {
         if (!isQuizReady || isSavingQuiz) return;
 
         setIsSavingQuiz(true);
         try {
+          const latestList = await getSavedQuizzesList().catch(() => savedQuizzes);
           const id = currentSavedId || `quiz-${Date.now()}`;
+          const finalTitle = getUniqueQuizTitle(quizTitle, latestList, currentSavedId);
           const record = {
             id,
-            title: quizTitle.trim() || 'Latihan Soal Tanpa Judul',
+            title: finalTitle,
             questions,
             questionCount: questions.length,
             imageCount: imageQuestionCount,
@@ -2186,8 +2284,13 @@ D. Speedometer`;
             updatedAt: Date.now()
           };
           await saveQuizToDB(record);
+          if (finalTitle !== quizTitle) {
+            setQuizTitle(finalTitle);
+          }
           setCurrentSavedId(id);
           setNeedsSaveBeforeStart(false);
+          setHasKeyUpdate(false);
+          setEditingQuestionId(null);
           await refreshSavedQuizzes();
         } catch (err) {
           showToast(`Gagal menyimpan ke memori HP: ${err?.message || 'Coba lagi.'}`, 'error');
@@ -2210,6 +2313,7 @@ D. Speedometer`;
           setCurrentSavedId(record.id);
           setHasUnsavedTextChanges(false);
           setNeedsSaveBeforeStart(false);
+          setHasKeyUpdate(false);
           setCardFilter('all');
           setShowRawEditor(false);
           setEditingQuestionId(null);
@@ -2365,6 +2469,54 @@ D. Speedometer`;
       // ======================================================================
       return (
         <div className="min-h-screen neon-bg text-slate-800 relative">
+          {/* MODAL ANIMASI PROSES UNGGAH & BACA DOKUMEN */}
+          {isParsingFile && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-5 bg-slate-950/65 backdrop-blur-md">
+              <div className="relative max-w-xs w-full neon-toast-pop">
+                <div className="relative rounded-3xl p-[2px] overflow-hidden shadow-[0_18px_50px_-10px_rgba(6,182,212,0.5)]">
+                  <div className="absolute -inset-[60%] neon-holo-spin neon-holo-border-info" />
+                  <div className="relative z-10 rounded-[22px] bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 px-6 py-7 text-center space-y-4">
+                    {/* Ikon Bulat Berputar + Efek Radar Neon */}
+                    <div className="relative w-16 h-16 mx-auto flex items-center justify-center">
+                      <div className="absolute inset-0 rounded-full neon-dark-radar pointer-events-none" />
+                      <div className="relative w-16 h-16 rounded-full p-[3px] overflow-hidden neon-dark-upload-shell">
+                        <div className="absolute -inset-[50%] neon-dark-upload-border" />
+                        <div className="relative z-10 w-full h-full rounded-full bg-slate-950 flex items-center justify-center">
+                          <FileText className="w-7 h-7 text-cyan-300 animate-pulse" />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Label Status Berkedip */}
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-widest border bg-slate-900/90 border-cyan-500/40 text-cyan-300">
+                      <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
+                      <span>MEMPROSES FILE</span>
+                    </div>
+
+                    <div className="space-y-1">
+                      <h3 className="text-lg font-black tracking-tight text-white">
+                        Sedang Membaca Soal...
+                      </h3>
+                      {parsingFileName && (
+                        <p className="text-xs font-bold text-cyan-300 truncate px-2">
+                          {parsingFileName}
+                        </p>
+                      )}
+                      <p className="text-xs text-slate-400 leading-relaxed">
+                        Mengekstrak teks, gambar, &amp; deteksi kunci jawaban...
+                      </p>
+                    </div>
+
+                    {/* Progress Bar Neon Bergerak */}
+                    <div className="w-full h-2 rounded-full bg-slate-800/90 border border-slate-700/70 overflow-hidden">
+                      <div className="h-full rounded-full neon-progress-glow neon-loading-bar" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* MODAL NOTIFIKASI MODERN NEON GLITTER */}
           {toast && (
             <div
@@ -2477,8 +2629,17 @@ D. Speedometer`;
               {/* Header Aplikasi */}
               <header className="neon-card rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-11 h-11 rounded-2xl neon-btn-primary text-white flex items-center justify-center shrink-0">
-                    <Wand2 className="w-5 h-5" />
+                  <div className="w-11 h-11 rounded-2xl neon-btn-primary text-white flex items-center justify-center shrink-0 overflow-hidden">
+                    {!iconLoadError ? (
+                      <img
+                        src="icon.png"
+                        alt="Ikon Latihan Soal PG"
+                        onError={() => setIconLoadError(true)}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Wand2 className="w-5 h-5" />
+                    )}
                   </div>
                   <div className="min-w-0">
                     <h1 className="text-base sm:text-lg font-black text-slate-900 tracking-tight truncate">
@@ -2605,6 +2766,7 @@ D. Speedometer`;
                       setCurrentSavedId(null);
                       setHasUnsavedTextChanges(false);
                       setNeedsSaveBeforeStart(false);
+                      setHasKeyUpdate(false);
                       setCardFilter('all');
                       setShowRawEditor(false);
                       setEditingQuestionId(null);
@@ -2657,54 +2819,54 @@ D. Speedometer`;
                 </div>
 
                 {/* Panduan Singkat Konversi PDF ke Word */}
-                <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 overflow-hidden">
+                <div className="rounded-xl border border-blue-200/80 bg-white overflow-hidden">
                   <button
                     type="button"
                     onClick={() => setShowPdfTips((prev) => !prev)}
-                    className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left text-xs font-bold text-indigo-800 hover:bg-indigo-50/80 transition-colors"
+                    className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left text-xs font-bold text-blue-600 hover:bg-blue-50/60 transition-colors"
                   >
                     <span className="flex items-center gap-1.5">
-                      <Info className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                      <Info className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                       <span>Punya soal dalam bentuk PDF? Lihat cara cepat ubah ke Word (.docx)</span>
                     </span>
                     <ChevronDown
-                      className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+                      className={`w-4 h-4 text-blue-600 shrink-0 transition-transform duration-200 ${
                         showPdfTips ? 'rotate-180' : ''
                       }`}
                     />
                   </button>
                   {showPdfTips && (
-                    <div className="px-3.5 pb-3.5 pt-1 text-xs text-slate-700 space-y-2 border-t border-indigo-200/60 bg-white/80">
+                    <div className="px-3.5 pb-3.5 pt-2 text-xs text-slate-700 space-y-2 border-t border-blue-100 bg-white">
                       <p className="leading-relaxed">
                         Agar teks soal dan gambarnya terbaca rapi tanpa berantakan, ubah file PDF kamu menjadi <strong>.docx</strong> terlebih dahulu. Bisa pilih salah 1 tools di bawah ini:
                       </p>
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
                         <a
                           href="https://tools.pdf24.org/en/pdf-to-word"
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold hover:bg-indigo-100"
+                          className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold hover:bg-indigo-100 active:scale-[0.99] transition-all"
                         >
                           <span>PDF24 ke Word</span>
-                          <ExternalLink className="w-3 h-3" />
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                         </a>
                         <a
                           href="https://smallpdf.com/id/pdf-ke-word"
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 font-bold hover:bg-sky-100"
+                          className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 font-bold hover:bg-sky-100 active:scale-[0.99] transition-all"
                         >
                           <span>Smallpdf ke Word</span>
-                          <ExternalLink className="w-3 h-3" />
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                         </a>
                         <a
-                          href="https://www.ilovepdf.com/id/pdf_ke_word"
+                          href="https://www.ilovepdf.com/pdf_to_word"
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-bold hover:bg-rose-100"
+                          className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-bold hover:bg-rose-100 active:scale-[0.99] transition-all"
                         >
                           <span>iLovePDF ke Word</span>
-                          <ExternalLink className="w-3 h-3" />
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                         </a>
                       </div>
                     </div>
@@ -2712,12 +2874,13 @@ D. Speedometer`;
                 </div>
               </section>
 
-              {/* Kartu Terpadu: Judul Latihan + Daftar Soal & Kunci Jawaban */}
+              {/* Kartu Terpadu: Judul Latihan + Edit Soal & Kunci Jawaban */}
               <div className="neon-card rounded-2xl p-4 sm:p-5 space-y-4">
-                {/* Bagian Atas: Judul Latihan / Mata Pelajaran (Biru, Nonaktif, Ringkas) */}
-                <div className="space-y-1 pb-3.5 border-b border-indigo-100/90">
-                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-                    Judul Latihan / Mata Pelajaran
+                {/* Bagian Atas: Nama File / Soal (Biru, Nonaktif, Ringkas) */}
+                <div className="space-y-1.5 pb-3.5 border-b border-indigo-100/90">
+                  <label className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base">
+                    <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                    <span>Nama File / Soal</span>
                   </label>
                   <div className="cursor-not-allowed">
                     <input
@@ -2727,9 +2890,9 @@ D. Speedometer`;
                       disabled
                       tabIndex={-1}
                       aria-disabled="true"
-                      placeholder="Contoh: Latihan IPA Kelas 6 Semester 1"
-                      style={{ WebkitTextFillColor: '#2563eb' }}
-                      className="w-full px-3.5 py-1 rounded-xl text-sm font-bold bg-slate-50/70 text-blue-600 border-[1.5px] border-indigo-200/80 pointer-events-none select-none disabled:opacity-100 disabled:text-blue-600"
+                      placeholder=""
+                      style={quizTitle ? { WebkitTextFillColor: '#2563eb' } : undefined}
+                      className="w-full px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-50/70 text-blue-600 border-[1.5px] border-indigo-200/80 pointer-events-none select-none disabled:opacity-100 disabled:text-blue-600"
                     />
                   </div>
                 </div>
@@ -2738,7 +2901,7 @@ D. Speedometer`;
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base">
                       <BookOpen className="w-4 h-4 text-indigo-600 shrink-0" />
-                      <span>Daftar Soal &amp; Kunci Jawaban ({questions.length} Soal)</span>
+                      <span>Edit Soal &amp; Kunci Jawaban ({questions.length} Soal)</span>
                     </h2>
                     {imageQuestionCount > 0 && (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-cyan-50 text-cyan-800 border border-cyan-200">
@@ -2842,29 +3005,47 @@ D. Speedometer`;
                             {/* Baris Atas Kartu: Hanya Tombol Ubah Kunci (atau penanda jika belum berkunci) */}
                             <div className="flex items-center justify-end gap-1.5">
                               {hasKey ? (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setEditingQuestionId(isEditingCard ? null : q.id)
-                                  }
-                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all active:scale-95 ${
-                                    isEditingCard
-                                      ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
-                                      : 'bg-white text-indigo-700 border-indigo-200 hover:border-emerald-400 hover:bg-emerald-50'
-                                  }`}
-                                >
-                                  {isEditingCard ? (
-                                    <>
-                                      <X className="w-3 h-3 shrink-0" />
-                                      <span>Batal</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Edit3 className="w-3 h-3 shrink-0" />
-                                      <span>Ubah kunci</span>
-                                    </>
+                                <>
+                                  {isEditingCard && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleClearQuestionKey(q.id)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100 hover:border-rose-300 transition-all active:scale-95"
+                                    >
+                                      <RotateCcw className="w-3 h-3 shrink-0" />
+                                      <span>Hapus kunci</span>
+                                    </button>
                                   )}
-                                </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (isEditingCard) {
+                                        setEditingQuestionId(null);
+                                      } else {
+                                        setEditingQuestionId(q.id);
+                                        setNeedsSaveBeforeStart(true);
+                                        setHasKeyUpdate(true);
+                                      }
+                                    }}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all active:scale-95 ${
+                                      isEditingCard
+                                        ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
+                                        : 'bg-white text-indigo-700 border-indigo-200 hover:border-emerald-400 hover:bg-emerald-50'
+                                    }`}
+                                  >
+                                    {isEditingCard ? (
+                                      <>
+                                        <X className="w-3 h-3 shrink-0" />
+                                        <span>Batal</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Edit3 className="w-3 h-3 shrink-0" />
+                                        <span>Ubah kunci</span>
+                                      </>
+                                    )}
+                                  </button>
+                                </>
                               ) : (
                                 <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border bg-rose-50 text-rose-700 border-rose-200">
                                   <span>Belum Ada Kunci</span>
@@ -2892,7 +3073,7 @@ D. Speedometer`;
 
                             {/* Teks Pertanyaan dengan Nomor Soal di Depan */}
                             <p
-                              className={`font-mono text-[16px] font-semibold leading-relaxed whitespace-pre-line ${
+                              className={`font-mono text-[14px] sm:text-[16px] font-semibold leading-relaxed whitespace-pre-line ${
                                 hasKey && !isEditingCard ? 'text-slate-600' : 'text-slate-800'
                               }`}
                             >
@@ -2903,7 +3084,7 @@ D. Speedometer`;
                             {/* Petunjuk singkat saat mode ubah sedang dibuka pada kartu berkunci */}
                             {hasKey && isEditingCard && (
                               <div className="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-900">
-                                Ketuk pilihan jawaban baru di bawah ini, lalu kartu akan terkunci otomatis lagi.
+                                Ketuk pilihan jawaban baru di bawah ini, atau tekan <strong>Hapus kunci</strong> jika ingin dijawab oleh AI.
                               </div>
                             )}
 
@@ -2921,7 +3102,7 @@ D. Speedometer`;
                                         handleManualSelectKey(q.id, opt.label);
                                       }
                                     }}
-                                    className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 sm:px-3 sm:py-1.5 rounded-xl text-left font-mono text-[15px] transition-all border ${
+                                    className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 sm:px-3 sm:py-1.5 rounded-xl text-left font-mono text-[14px] sm:text-[15px] transition-all border ${
                                       isEditingCard
                                         ? isSelected
                                           ? 'bg-emerald-50 border-emerald-400 text-emerald-950 font-semibold shadow-sm cursor-pointer active:scale-[0.98]'
@@ -2995,7 +3176,7 @@ D. Speedometer`;
                         {hasUnsavedTextChanges
                           ? 'Tekan Simpan Jawaban Dulu'
                           : isQuizReady && needsSaveBeforeStart
-                          ? 'Simpan ke HP Dulu'
+                          ? 'Update ke HP Dulu'
                           : canStartQuiz
                           ? `Kunci: ${keyedCount}/${questions.length} (Siap!)`
                           : `Kunci: ${keyedCount}/${questions.length} (Belum Lengkap)`}
@@ -3009,9 +3190,7 @@ D. Speedometer`;
                     ) : hasUnsavedTextChanges ? (
                       'Kamu baru mengedit teks manual. Buka "Edit Teks / Paste Manual" lalu klik tombol "Simpan Jawaban" dulu sebelum menyimpan atau mulai.'
                     ) : isQuizReady && needsSaveBeforeStart ? (
-                      <>
-                        Kunci jawaban dari <AiGroqLabel /> sudah lengkap! Klik "Simpan Soal &amp; Jawaban ke HP" dulu agar soal tersimpan aman (hemat kuota <AiGroqLabel />), lalu tombol Mulai akan terbuka.
-                      </>
+                      'Ada perubahan pada kunci jawaban! Klik tombol "Update ke HP" terlebih dahulu agar perubahan tersimpan dan tombol Mulai Kerjakan Soal aktif kembali.'
                     ) : canStartQuiz ? (
                       'Semua kunci jawaban sudah lengkap! Simpan ke HP atau langsung kerjakan.'
                     ) : (
@@ -3085,8 +3264,8 @@ D. Speedometer`;
                     <span className="leading-tight text-center">
                       {isSavingQuiz
                         ? 'Menyimpan...'
-                        : currentSavedId
-                        ? 'Perbarui di HP'
+                        : hasKeyUpdate || needsSaveBeforeStart
+                        ? 'Update ke HP'
                         : 'Simpan ke HP'}
                     </span>
                   </button>
@@ -3096,7 +3275,7 @@ D. Speedometer`;
                     disabled={!canStartQuiz}
                     title={
                       isQuizReady && needsSaveBeforeStart
-                        ? 'Simpan soal ke HP dulu agar tombol Mulai terbuka'
+                        ? 'Klik Update ke HP dulu agar tombol Mulai Kerjakan Soal aktif'
                         : !canStartQuiz
                         ? 'Lengkapi kunci jawaban terlebih dahulu'
                         : 'Mulai kerjakan soal'
@@ -3112,7 +3291,7 @@ D. Speedometer`;
                       {canStartQuiz
                         ? 'Mulai Kerjakan Soal'
                         : isQuizReady && needsSaveBeforeStart
-                        ? 'Simpan Dulu'
+                        ? 'Mulai Kerjakan Soal'
                         : 'Mulai Terkunci'}
                     </span>
                     {canStartQuiz && <ArrowRight className="w-3.5 h-3.5 shrink-0" />}
