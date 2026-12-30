@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Aplikasi Latihan Soal PG (Versi Terakhir Tersimpan) -->
+<!-- Aplikasi Latihan Soal PG (Terhubung Gemini AI via Vercel) -->
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
@@ -767,8 +767,10 @@
     }
 
     // ========================================================================
-    // KONFIGURASI TEMA CLEAN LIGHT NEON, LABEL SUMBER KUNCI, & CONTOH SOAL
+    // KONFIGURASI JEMBATAN GEMINI AI, TEMA, LABEL SUMBER KUNCI, & CONTOH SOAL
     // ========================================================================
+    const GEMINI_PROXY_URL = 'https://jembatan-gemini-kuis.vercel.app/api/jawab';
+
     const KEY_SOURCES = {
       'auto-format': {
         label: 'Deteksi Otomatis Soal',
@@ -787,10 +789,17 @@
         badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200'
       },
       ai: {
-        label: 'Bantuan Analisis AI',
+        label: 'Bantuan AI Groq',
         badgeClass: 'bg-amber-50 text-amber-800 border-amber-200'
       }
     };
+
+    const AiGroqLabel = () => (
+      <span className="inline-flex items-baseline gap-0.5">
+        <span>AI</span>
+        <span className="text-[0.55em] font-semibold opacity-90 tracking-normal">Groq</span>
+      </span>
+    );
 
     const THEMES = {
       neon: {
@@ -991,80 +1000,6 @@ D. Speedometer`;
       }
 
       return keyMap;
-    }
-
-    function analyzeQuestionWithAI(question) {
-      if (!question || !question.options || question.options.length === 0) return null;
-      const qText = (question.text || '').toLowerCase();
-
-      const mathMatch = qText.match(/(\d+)\s*([x×\*\+\-\/÷])\s*(\d+)(?:\s*([x×\*\+\-\/÷])\s*(\d+))?/);
-      if (mathMatch) {
-        try {
-          const expr = mathMatch[0]
-            .replace(/[x×]/g, '*')
-            .replace(/÷/g, '/');
-          if (/^[\d\s\+\-\*\/]+$/.test(expr)) {
-            const result = Function(`"use strict"; return (${expr})`)();
-            const foundMath = question.options.find(
-              (opt) => opt.text.replace(/[^\d\-]/g, '') === String(result)
-            );
-            if (foundMath) return foundMath.label;
-          }
-        } catch (e) {
-          // Abaikan jika gagal evaluasi matematika
-        }
-      }
-
-      const knowledgeRules = [
-        { q: ['atletik', 'induk'], a: ['pasi'] },
-        { q: ['pencak silat', 'induk'], a: ['ipsi'] },
-        { q: ['pencak silat', 'berasal'], a: ['nusantara', 'indonesia'] },
-        { q: ['bola berekor'], a: ['lempar turbo', 'lempar lembing'] },
-        { q: ['satu kaki', 'ke atas'], a: ['melompat'] },
-        { q: ['zig', 'pola langkah'], a: ['zig zag', 'zig-zag'] },
-        { q: ['merusak kebugaran'], a: ['istirahat sepanjang hari'] },
-        { q: ['otot tangan', 'bahu'], a: ['push up'] },
-        { q: ['satu rangkaian', 'kebugaran'], a: ['sirkuit training'] },
-        { q: ['denyut nadi', 'normal'], a: ['70', '80'] },
-        { q: ['push up', '60 detik'], a: ['daya tahan', 'kekuatan'] },
-        { q: ['memukul bola', 'bulutangkis'], a: ['manipulatif'] },
-        { q: ['chest pass', 'dada'], a: ['chest pass'] },
-        { q: ['planet terbesar'], a: ['jupiter'] },
-        { q: ['cahaya matahari', 'tumbuhan'], a: ['fotosintesis'] },
-        { q: ['jawa barat', 'ibu kota'], a: ['bandung'] }
-      ];
-
-      for (const rule of knowledgeRules) {
-        if (rule.q.every((kw) => qText.includes(kw))) {
-          const matchedOpt = question.options.find((opt) =>
-            rule.a.some((ansKw) => opt.text.toLowerCase().includes(ansKw))
-          );
-          if (matchedOpt) return matchedOpt.label;
-        }
-      }
-
-      const qWords = qText
-        .replace(/[^a-z0-9\s]/g, ' ')
-        .split(/\s+/)
-        .filter((w) => w.length > 4);
-
-      let bestLabel = question.options[0].label;
-      let bestScore = -1;
-
-      question.options.forEach((opt) => {
-        const optLower = opt.text.toLowerCase();
-        let score = 0;
-        qWords.forEach((w) => {
-          if (optLower.includes(w)) score += 2;
-        });
-        score += Math.min(opt.text.length / 40, 1.5);
-        if (score > bestScore) {
-          bestScore = score;
-          bestLabel = opt.label;
-        }
-      });
-
-      return bestLabel;
     }
 
     function formatQuestionsToText(questionsList) {
@@ -1829,9 +1764,11 @@ D. Speedometer`;
       const [isSavingQuiz, setIsSavingQuiz] = useState(false);
       const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
-      // State Bantuan AI & Toast
+      // State Bantuan Gemini AI & Toast
       const [isAiSolving, setIsAiSolving] = useState(false);
+      const [aiProgressText, setAiProgressText] = useState('');
       const [hasUnsavedTextChanges, setHasUnsavedTextChanges] = useState(false);
+      const [needsSaveBeforeStart, setNeedsSaveBeforeStart] = useState(false);
       const [toast, setToast] = useState(null);
       const [showPdfTips, setShowPdfTips] = useState(false);
 
@@ -1855,6 +1792,7 @@ D. Speedometer`;
       const missingKeyCount = questions.filter((q) => !q.correctKey).length;
       const keyedCount = questions.length - missingKeyCount;
       const isQuizReady = questions.length > 0 && missingKeyCount === 0 && !hasUnsavedTextChanges;
+      const canStartQuiz = isQuizReady && !needsSaveBeforeStart;
 
       // Deteksi soal yang masih kosong untuk tombol pintar "Lompat ke Soal Kosong"
       const unansweredIndices = questions
@@ -1949,6 +1887,7 @@ D. Speedometer`;
               setQuizTitle(file.name.replace(/\.[^/.]+$/, ''));
               setCurrentSavedId(null);
               setHasUnsavedTextChanges(false);
+              setNeedsSaveBeforeStart(false);
               showToast(`File "${file.name}" berhasil dibaca (${parsed.length} soal).`, 'success');
             } else {
               setRawText(text);
@@ -1975,6 +1914,7 @@ D. Speedometer`;
               setQuizTitle(file.name.replace(/\.[^/.]+$/, ''));
               setCurrentSavedId(null);
               setHasUnsavedTextChanges(false);
+              setNeedsSaveBeforeStart(false);
               showToast(
                 imgCount > 0
                   ? `Dokumen Word berhasil dikonversi (${parsed.length} soal & ${imgCount} gambar)!`
@@ -1998,39 +1938,135 @@ D. Speedometer`;
         }
       };
 
-      const handleAiFillMissingKeys = () => {
-        const emptyCount = questions.filter((q) => !q.correctKey).length;
-        if (emptyCount === 0) {
+      const handleAiFillMissingKeys = async () => {
+        const missingQuestions = questions.filter((q) => !q.correctKey);
+        if (missingQuestions.length === 0) {
           showToast('Semua soal sudah memiliki kunci jawaban.', 'info');
           return;
         }
 
         setIsAiSolving(true);
-        setTimeout(() => {
+        setAiProgressText(<>Menghubungi <AiGroqLabel />...</>);
+
+        try {
+          // Bagi pengiriman soal per kelompok (batch) agar aman untuk soal bergambar & tidak timeout
+          const batches = [];
+          let currentBatch = [];
+          let currentBatchHasImage = false;
+
+          for (const q of missingQuestions) {
+            const qHasImage = Array.isArray(q.images) && q.images.length > 0;
+            const maxBatchSize = currentBatchHasImage || qHasImage ? 5 : 10;
+
+            if (currentBatch.length >= maxBatchSize) {
+              batches.push(currentBatch);
+              currentBatch = [];
+              currentBatchHasImage = false;
+            }
+            currentBatch.push(q);
+            if (qHasImage) currentBatchHasImage = true;
+          }
+          if (currentBatch.length > 0) {
+            batches.push(currentBatch);
+          }
+
+          const collectedAnswers = {};
+
+          for (let b = 0; b < batches.length; b++) {
+            setAiProgressText(
+              batches.length > 1 ? (
+                <>
+                  <AiGroqLabel /> sedang menjawab ({b + 1}/{batches.length})...
+                </>
+              ) : (
+                <>
+                  <AiGroqLabel /> sedang menganalisis soal...
+                </>
+              )
+            );
+
+            const payloadQuestions = batches[b].map((q) => ({
+              id: q.id,
+              text: q.text,
+              images: q.images || [],
+              options: q.options
+            }));
+
+            const response = await fetch(GEMINI_PROXY_URL, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ questions: payloadQuestions })
+            });
+
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+              throw new Error(data?.error || `Server merespons status ${response.status}.`);
+            }
+
+            if (data && data.answers && typeof data.answers === 'object') {
+              Object.assign(collectedAnswers, data.answers);
+            }
+          }
+
           let filledCount = 0;
           const updatedQuestions = questions.map((q) => {
             if (q.correctKey) return q;
-            const aiLabel = analyzeQuestionWithAI(q);
-            if (aiLabel) {
+            const rawAns = collectedAnswers[q.id];
+            const cleanAns = typeof rawAns === 'string' ? rawAns.trim().toUpperCase().charAt(0) : '';
+            if (cleanAns && q.options.some((opt) => opt.label === cleanAns)) {
               filledCount++;
               return {
                 ...q,
-                correctKey: aiLabel,
+                correctKey: cleanAns,
                 keySource: 'ai',
-                keySourceDetail: 'Analisis AI (Dapat Dicek Guru)'
+                keySourceDetail: 'Dijawab Otomatis oleh AI Groq'
               };
             }
             return q;
           });
+
+          if (filledCount === 0) {
+            showToast(
+              <>
+                <AiGroqLabel /> belum mengembalikan jawaban yang cocok. Coba klik lagi sebentar lagi ya.
+              </>,
+              'error'
+            );
+            return;
+          }
+
+          const remainingMissing = updatedQuestions.filter((q) => !q.correctKey).length;
           setQuestions(updatedQuestions);
           setRawText(formatQuestionsToText(updatedQuestions));
           setHasUnsavedTextChanges(false);
-          setIsAiSolving(false);
+          setNeedsSaveBeforeStart(true);
+
+          if (remainingMissing === 0) {
+            showToast(
+              <>
+                <AiGroqLabel /> berhasil melengkapi {filledCount} kunci jawaban! Klik "Simpan Soal &amp; Jawaban ke HP" dulu ya untuk membuka tombol Mulai.
+              </>,
+              'success'
+            );
+          } else {
+            showToast(
+              <>
+                <AiGroqLabel /> berhasil melengkapi {filledCount} soal. Masih ada {remainingMissing} soal kosong, coba klik sekali lagi.
+              </>,
+              'info'
+            );
+          }
+        } catch (err) {
           showToast(
-            `AI berhasil melengkapi ${filledCount} kunci jawaban! Tombol Mulai sekarang sudah terbuka.`,
-            'success'
+            <>
+              Gagal menghubungi <AiGroqLabel />: {err.message || 'Periksa koneksi internet kamu.'}
+            </>,
+            'error'
           );
-        }, 650);
+        } finally {
+          setIsAiSolving(false);
+          setAiProgressText('');
+        }
       };
 
       const handleStartStudentPreview = () => {
@@ -2049,6 +2085,15 @@ D. Speedometer`;
           showToast(
             `Lengkapi kunci jawaban dulu ya! Masih ada ${missingKeyCount} soal yang belum berkunci.`,
             'error'
+          );
+          return;
+        }
+        if (needsSaveBeforeStart) {
+          showToast(
+            <>
+              Klik "Simpan Soal &amp; Jawaban ke HP" dulu ya sebelum mulai, agar soal tersimpan aman dan hemat kuota <AiGroqLabel />!
+            </>,
+            'info'
           );
           return;
         }
@@ -2103,7 +2148,8 @@ D. Speedometer`;
           const updatedList = await getSavedQuizzesList();
           setSavedQuizzes(updatedList);
           setCurrentSavedId(recordId);
-          showToast(`"${cleanTitle}" tersimpan di HP ini!`, 'success');
+          setNeedsSaveBeforeStart(false);
+          showToast(`"${cleanTitle}" tersimpan di HP ini! Tombol Mulai sekarang sudah terbuka.`, 'success');
         } catch (err) {
           showToast(
             'Gagal menyimpan ke memori browser. Pastikan tidak memakai mode Penyamaran/Incognito.',
@@ -2130,6 +2176,7 @@ D. Speedometer`;
           setQuestions(loadedQuestions);
           setCurrentSavedId(record.id);
           setHasUnsavedTextChanges(false);
+          setNeedsSaveBeforeStart(false);
 
           if (startImmediately) {
             if (loadedMissing > 0) {
@@ -2461,7 +2508,7 @@ D. Speedometer`;
                   <span className="truncate">1. Setting</span>
                 </button>
                 <button
-				disabled={true}
+                  disabled={true}
                   onClick={handleStartStudentPreview}
                   className={`opacity-50 cursor-not-allowed flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2.5 sm:py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
                     activeMode === 'student'
@@ -2620,6 +2667,7 @@ D. Speedometer`;
                       setQuizTitle('Latihan Soal Pengetahuan Umum');
                       setCurrentSavedId(null);
                       setHasUnsavedTextChanges(false);
+                      setNeedsSaveBeforeStart(false);
                       showToast('Contoh soal berhasil dimuat!', 'success');
                     }}
                     className="text-xs font-semibold text-indigo-600 hover:text-fuchsia-600 hover:underline shrink-0"
@@ -2756,16 +2804,13 @@ D. Speedometer`;
                       </p>
                       <ul className="list-disc pl-4 space-y-1">
                         <li>
-                          <strong>Gunakan PDF teks asli (bukan hasil foto/scan):</strong> PDF yang dibuat dari Word/ketikan komputer akan terbaca sempurna. PDF hasil foto kertas biasanya tidak memiliki teks sehingga tidak bisa dibaca otomatis.
-                        </li>
-                        <li>
                           <strong>Format 1 kolom &amp; penomoran jelas:</strong> Soal idealnya tersusun 1 kolom dari atas ke bawah dengan nomor urut (<code className="bg-white/90 px-1 rounded font-semibold text-indigo-700">1., 2., 3.</code>) dan pilihan jelas (<code className="bg-white/90 px-1 rounded font-semibold text-indigo-700">A., B., C., D.</code>) agar kalimat tidak tercampur saat dikonversi.
                         </li>
                         <li>
                           <strong>Posisi gambar menempel di soal:</strong> Pastikan gambar berada tepat di atas/bawah teks soalnya (sebelum pilihan A–D) supaya otomatis masuk ke nomor soal yang sesuai.
                         </li>
                         <li>
-                          <strong>Cek kunci jawaban:</strong> Setelah file <code className="bg-white/90 px-1 rounded font-semibold text-indigo-700">.docx</code> diunggah, jika ada kunci jawaban yang belum terdeteksi, tinggal tambahkan tanda <code className="bg-white/90 px-1 rounded font-semibold text-indigo-700">*</code> secara manual atau klik tombol <strong>Bantu Jawab pakai AI</strong>.
+                          <strong>Cek kunci jawaban:</strong> Setelah file <code className="bg-white/90 px-1 rounded font-semibold text-indigo-700">.docx</code> diunggah, jika ada kunci jawaban yang belum terdeteksi, tinggal tambahkan tanda <code className="bg-white/90 px-1 rounded font-semibold text-indigo-700">*</code> secara manual atau klik tombol <strong>Bantu Jawab pakai <AiGroqLabel /></strong>.
                         </li>
                       </ul>
                     </div>
@@ -2831,7 +2876,7 @@ D. Speedometer`;
                 </button>
               </div>
 
-              {/* Kartu Status Kunci, Bantuan AI, & Tombol Simpan / Mulai */}
+              {/* Kartu Status Kunci, Bantuan Gemini AI, & Tombol Simpan / Mulai */}
               <div className="neon-card rounded-2xl p-4 sm:p-5 space-y-4">
                 <div className="flex flex-col gap-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2843,25 +2888,27 @@ D. Speedometer`;
                     {questions.length > 0 && (
                       <span
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${
-                          hasUnsavedTextChanges
+                          hasUnsavedTextChanges || (isQuizReady && needsSaveBeforeStart)
                             ? 'bg-amber-50 text-amber-800 border-amber-300'
-                            : isQuizReady
+                            : canStartQuiz
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
                             : 'bg-rose-50 text-rose-700 border-rose-300'
                         }`}
                       >
                         <span
                           className={`w-2 h-2 rounded-full ${
-                            hasUnsavedTextChanges
+                            hasUnsavedTextChanges || (isQuizReady && needsSaveBeforeStart)
                               ? 'bg-amber-500'
-                              : isQuizReady
+                              : canStartQuiz
                               ? 'bg-emerald-500'
                               : 'bg-rose-500'
                           }`}
                         />
                         {hasUnsavedTextChanges
                           ? 'Tekan Simpan Jawaban Dulu'
-                          : isQuizReady
+                          : isQuizReady && needsSaveBeforeStart
+                          ? 'Simpan ke HP Dulu'
+                          : canStartQuiz
                           ? `Kunci: ${keyedCount}/${questions.length} (Siap!)`
                           : `Kunci: ${keyedCount}/${questions.length} (Belum Lengkap)`}
                       </span>
@@ -2869,38 +2916,57 @@ D. Speedometer`;
                   </div>
 
                   <p className="text-xs sm:text-[13px] text-slate-700 font-medium">
-                    {questions.length === 0
-                      ? 'Unggah dokumen atau tempel teks soal di atas terlebih dahulu.'
-                      : hasUnsavedTextChanges
-                      ? 'Kamu baru mengedit teks/kunci manual. Klik tombol "Simpan Jawaban" di atas dulu sebelum menyimpan atau mulai.'
-                      : isQuizReady
-                      ? 'Semua kunci jawaban sudah lengkap! Simpan ke HP atau langsung kerjakan.'
-                      : 'Tombol Simpan & Mulai terkunci sementara sampai semua soal memiliki kunci jawaban.'}
+                    {questions.length === 0 ? (
+                      'Unggah dokumen atau tempel teks soal di atas terlebih dahulu.'
+                    ) : hasUnsavedTextChanges ? (
+                      'Kamu baru mengedit teks/kunci manual. Klik tombol "Simpan Jawaban" di atas dulu sebelum menyimpan atau mulai.'
+                    ) : isQuizReady && needsSaveBeforeStart ? (
+                      <>
+                        Kunci jawaban dari <AiGroqLabel /> sudah lengkap! Klik "Simpan Soal &amp; Jawaban ke HP" dulu agar soal tersimpan aman (hemat kuota <AiGroqLabel />), lalu tombol Mulai akan terbuka.
+                      </>
+                    ) : canStartQuiz ? (
+                      'Semua kunci jawaban sudah lengkap! Simpan ke HP atau langsung kerjakan.'
+                    ) : (
+                      'Tombol Simpan & Mulai terkunci sementara sampai semua soal memiliki kunci jawaban.'
+                    )}
                   </p>
                 </div>
 
-                {/* Ide 2: Kotak Fokus Utama Bantuan AI (Muncul menonjol jika kunci belum lengkap) */}
+                {/* Kotak Fokus Utama Bantuan AI Groq (1 Klik, Mendukung Soal Bergambar) */}
                 {missingKeyCount > 0 && (
                   <div className="p-4 rounded-xl bg-gradient-to-r from-amber-50 via-orange-50 to-pink-50 border-2 border-amber-300/90 shadow-[0_4px_16px_-4px_rgba(245,158,11,0.28)] space-y-3">
-                    <div className="flex items-start gap-2.5 text-amber-950 text-xs">
+                    <div className="flex items-start gap-2.5 text-amber-950 text-xs leading-relaxed">
                       <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
                       <span>
                         Masih ada <strong>{missingKeyCount} soal</strong> belum punya kunci jawaban.
-                        Klik tombol di bawah untuk melengkapi otomatis pakai AI, atau tandai manual
-                        dengan <code className="bg-white/80 px-1 rounded font-bold">*</code> lalu
-                        tekan <strong>Simpan Jawaban</strong>.
+                        Klik tombol di bawah untuk melengkapi otomatis pakai{' '}
+                        <strong>
+                          <AiGroqLabel />
+                        </strong>{' '}
+                        (termasuk soal bergambar), atau tandai manual dengan{' '}
+                        <code className="bg-white/80 px-1 rounded font-bold">*</code> lalu tekan{' '}
+                        <strong>Simpan Jawaban</strong>.
                       </span>
                     </div>
                     <button
+                      type="button"
                       onClick={handleAiFillMissingKeys}
                       disabled={isAiSolving}
-                      className="w-full py-3 rounded-xl neon-btn-ai text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60"
+                      className="w-full py-3 rounded-xl neon-btn-ai text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-65 disabled:cursor-wait"
                     >
-                      <Sparkles className="w-4 h-4 shrink-0" />
+                      <Sparkles className={`w-4 h-4 shrink-0 ${isAiSolving ? 'animate-spin' : ''}`} />
                       <span>
-                        {isAiSolving
-                          ? 'AI Sedang Menganalisis Soal...'
-                          : `Bantu Jawab pakai AI (${missingKeyCount} Soal Kosong)`}
+                        {isAiSolving ? (
+                          aiProgressText || (
+                            <>
+                              <AiGroqLabel /> Sedang Menganalisis...
+                            </>
+                          )
+                        ) : (
+                          <>
+                            Bantu Jawab pakai <AiGroqLabel /> ({missingKeyCount} Soal Kosong)
+                          </>
+                        )}
                       </span>
                     </button>
                   </div>
@@ -2918,7 +2984,9 @@ D. Speedometer`;
                     }
                     className={`w-full sm:w-auto justify-center px-3 sm:px-3.5 py-4 rounded-xl text-sm font-semibold flex items-center gap-1.5 transition-all ${
                       isQuizReady && !isSavingQuiz
-                        ? 'neon-btn-outline active:scale-95'
+                        ? needsSaveBeforeStart
+                          ? `text-white active:scale-95 ${theme.primary}`
+                          : 'neon-btn-outline active:scale-95'
                         : 'bg-slate-200 text-slate-500 border border-slate-300 cursor-not-allowed'
                     }`}
                   >
@@ -2937,19 +3005,29 @@ D. Speedometer`;
                   </button>
                   <button
                     onClick={handleStartStudentPreview}
-                    disabled={!isQuizReady}
-                    title={!isQuizReady ? 'Lengkapi kunci jawaban terlebih dahulu' : 'Mulai kerjakan soal'}
+                    disabled={!canStartQuiz}
+                    title={
+                      isQuizReady && needsSaveBeforeStart
+                        ? 'Simpan soal ke HP dulu agar tombol Mulai terbuka'
+                        : !canStartQuiz
+                        ? 'Lengkapi kunci jawaban terlebih dahulu'
+                        : 'Mulai kerjakan soal'
+                    }
                     className={`w-full sm:w-auto justify-center px-3 sm:px-4 py-4 rounded-xl text-sm font-semibold flex items-center gap-1.5 transition-all ${
-                      isQuizReady
+                      canStartQuiz
                         ? `text-white active:scale-95 ${theme.primary}`
                         : 'bg-slate-200 text-slate-500 border border-slate-300 cursor-not-allowed'
                     }`}
                   >
-                    {!isQuizReady && <Lock className="w-3.5 h-3.5 shrink-0" />}
+                    {!canStartQuiz && <Lock className="w-3.5 h-3.5 shrink-0" />}
                     <span className="truncate">
-                      {isQuizReady ? 'Mulai Kerjakan Soal' : 'Mulai Terkunci'}
+                      {canStartQuiz
+                        ? 'Mulai Kerjakan Soal'
+                        : isQuizReady && needsSaveBeforeStart
+                        ? 'Simpan Dulu'
+                        : 'Mulai Terkunci'}
                     </span>
-                    {isQuizReady && <ArrowRight className="w-3.5 h-3.5 shrink-0" />}
+                    {canStartQuiz && <ArrowRight className="w-3.5 h-3.5 shrink-0" />}
                   </button>
                 </div>
               </div>
@@ -3302,7 +3380,14 @@ D. Speedometer`;
                                       key={srcKey}
                                       className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-cyan-500/35 bg-cyan-950/50 text-cyan-200 text-[11px] font-medium"
                                     >
-                                      {meta.label}: <strong>{count} soal</strong>
+                                      {srcKey === 'ai' ? (
+                                        <>
+                                          Bantuan <AiGroqLabel />
+                                        </>
+                                      ) : (
+                                        meta.label
+                                      )}
+                                      : <strong>{count} soal</strong>
                                     </span>
                                   );
                                 })}
@@ -3370,11 +3455,19 @@ D. Speedometer`;
                                       <p className="text-[11px] text-slate-400 pt-0.5">
                                         Sumber kunci:{' '}
                                         <span className="font-semibold text-slate-200">
-                                          {q.correctKey
-                                            ? `${KEY_SOURCES[q.keySource]?.label || 'Manual'}${
+                                          {q.correctKey ? (
+                                            q.keySource === 'ai' ? (
+                                              <>
+                                                Bantuan <AiGroqLabel /> — Dijawab Otomatis
+                                              </>
+                                            ) : (
+                                              `${KEY_SOURCES[q.keySource]?.label || 'Manual'}${
                                                 q.keySourceDetail ? ` — ${q.keySourceDetail}` : ''
                                               }`
-                                            : 'Belum ditentukan'}
+                                            )
+                                          ) : (
+                                            'Belum ditentukan'
+                                          )}
                                         </span>
                                       </p>
                                     </div>
