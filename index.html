@@ -388,6 +388,28 @@
       animation: neonBtnShimmer 2.8s ease-in-out infinite;
       pointer-events: none;
     }
+
+    /* Gaya Header Gradien Gelap (Merah Marun -> Biru -> Magenta) ala Pembukuan ODYS */
+    .odys-header-bg {
+      background: linear-gradient(
+        122deg,
+        #180507 0%,
+        #6e0f14 25%,
+        #8e1419 39%,
+        #3b238c 59%,
+        #1557e8 78%,
+        #a320d4 100%
+      );
+      box-shadow: 0 6px 24px -4px rgba(15, 23, 42, 0.42);
+    }
+    .odys-rainbow-char {
+      text-shadow:
+        -1px -1px 0 #09090b,
+         1px -1px 0 #09090b,
+        -1px  1px 0 #09090b,
+         1px  1px 0 #09090b,
+         0px  2px 4px rgba(0, 0, 0, 0.55);
+    }
   </style>
 </head>
 <body class="neon-bg text-slate-800 font-sans antialiased">
@@ -760,6 +782,42 @@
         <span className="text-[0.55em] font-semibold opacity-90 tracking-normal">Groq</span>
       </span>
     );
+
+    const ODYS_RAINBOW_COLORS = [
+      '#ff6b6b',
+      '#ffa94d',
+      '#ffe066',
+      '#69db7c',
+      '#38d9a9',
+      '#4dabf7',
+      '#748ffc',
+      '#da77f2',
+      '#f783ac'
+    ];
+
+    const RainbowNameText = ({ text }) => {
+      let colorIndex = 0;
+      return (
+        <span className="font-black tracking-wide">
+          {text.split('').map((char, idx) => {
+            if (char === ' ') {
+              return <span key={idx}> </span>;
+            }
+            const color = ODYS_RAINBOW_COLORS[colorIndex % ODYS_RAINBOW_COLORS.length];
+            colorIndex += 1;
+            return (
+              <span
+                key={idx}
+                className="odys-rainbow-char"
+                style={{ color }}
+              >
+                {char}
+              </span>
+            );
+          })}
+        </span>
+      );
+    };
 
     const THEMES = {
       neon: {
@@ -1762,6 +1820,11 @@ D. Speedometer`;
         (q) => Array.isArray(q.images) && q.images.length > 0
       ).length;
       const isQuizReady = questions.length > 0 && missingKeyCount === 0 && !hasUnsavedTextChanges;
+      const isAlreadySaved = Boolean(currentSavedId);
+      const hasPendingChanges = hasKeyUpdate || needsSaveBeforeStart;
+      const saveActionLabel = isAlreadySaved ? 'Update ke HP' : 'Simpan ke HP';
+      const isSavedAndSynced = isQuizReady && isAlreadySaved && !hasPendingChanges;
+      const canSaveOrUpdate = isQuizReady && !isSavingQuiz && (!isAlreadySaved || hasPendingChanges);
       const canStartQuiz = isQuizReady && !needsSaveBeforeStart;
 
       // Ringkasan progres Mode Kuiz Soal
@@ -2210,9 +2273,10 @@ D. Speedometer`;
             );
           } else if (filledCount > 0 && remainingMissing === 0) {
             setCardFilter('all');
+            const actionText = currentSavedId ? 'Update ke HP' : 'Simpan ke HP';
             showToast(
               <>
-                <AiGroqLabel /> berhasil melengkapi <strong>{filledCount} kunci jawaban</strong>! Klik "Update ke HP" dulu ya untuk mengaktifkan tombol Mulai Kerjakan Soal.
+                <AiGroqLabel /> berhasil melengkapi <strong>{filledCount} kunci jawaban</strong>! Klik "{actionText}" dulu ya untuk mengaktifkan tombol Mulai Kerjakan Soal.
               </>,
               'success'
             );
@@ -2267,7 +2331,7 @@ D. Speedometer`;
 
       // Simpan ke HP tanpa pop-up notifikasi; otomatis beri nomor (2), (3) jika judul sudah ada
       const handleSaveCurrentQuiz = async () => {
-        if (!isQuizReady || isSavingQuiz) return;
+        if (!canSaveOrUpdate) return;
 
         setIsSavingQuiz(true);
         try {
@@ -2625,33 +2689,38 @@ D. Speedometer`;
               MODE 1: HALAMAN SETTING & BANK SOAL LOKAL
           ================================================================ */}
           {activeMode === 'studio' && (
-            <main className="max-w-3xl mx-auto px-3.5 sm:px-5 py-5 sm:py-7 space-y-5 pb-12">
-              {/* Header Aplikasi */}
-              <header className="neon-card rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-11 h-11 rounded-2xl neon-btn-primary text-white flex items-center justify-center shrink-0 overflow-hidden">
-                    {!iconLoadError ? (
-                      <img
-                        src="icon.png"
-                        alt="Ikon Latihan Soal PG"
-                        onError={() => setIconLoadError(true)}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <Wand2 className="w-5 h-5" />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <h1 className="text-base sm:text-lg font-black text-slate-900 tracking-tight truncate">
-                      Latihan Soal Khusus PG
-                    </h1>
-                    <p className="text-sm text-slate-600 font-bold">
-                      Special app to: Devina, Farrel, Kiano. Semangat ya belajarnya..
-                    </p>
+            <>
+              {/* Header Aplikasi Full-Width, Sticky di Atas, & Ramping di HP (Gaya Gradien ODYS, Hilang saat Mode Kuis) */}
+              <header className="sticky top-0 z-30 w-full odys-header-bg border-b border-white/15">
+                <div className="max-w-3xl mx-auto px-3.5 sm:px-5 py-2.5 sm:py-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                    <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-white/10 border border-white/25 backdrop-blur-sm text-white flex items-center justify-center shrink-0 overflow-hidden shadow-md">
+                      {!iconLoadError ? (
+                        <img
+                          src="icon.png"
+                          alt="Ikon Latihan Soal PG"
+                          onError={() => setIconLoadError(true)}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <Wand2 className="w-4 h-4 sm:w-5 sm:h-5" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <h1 className="text-sm sm:text-lg font-black text-white tracking-tight truncate leading-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)]">
+                        Latihan Soal Khusus PG
+                      </h1>
+                      <p className="text-xs sm:text-sm text-white/95 font-bold leading-snug drop-shadow-[0_1px_2px_rgba(0,0,0,0.55)]">
+                        Special app to:{' '}
+                        <RainbowNameText text="Devina, Farrel, Kiano" />
+                        . Semangat ya belajarnya..
+                      </p>
+                    </div>
                   </div>
                 </div>
               </header>
 
+              <main className="max-w-3xl mx-auto px-3.5 sm:px-5 py-4 sm:py-6 space-y-5 pb-12">
               {/* Kartu Bank Soal Tersimpan di HP (IndexedDB) */}
               {savedQuizzes.length > 0 && (
                 <section className="neon-card rounded-2xl p-4 sm:p-5 space-y-3">
@@ -2819,11 +2888,11 @@ D. Speedometer`;
                 </div>
 
                 {/* Panduan Singkat Konversi PDF ke Word */}
-                <div className="rounded-xl border border-blue-200/80 bg-white overflow-hidden">
+                <div className="rounded-xl border-[1.5px] border-blue-200/80 bg-white overflow-hidden">
                   <button
                     type="button"
                     onClick={() => setShowPdfTips((prev) => !prev)}
-                    className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left text-xs font-bold text-blue-600 hover:bg-blue-50/60 transition-colors"
+                    className="w-full px-3.5 py-1.5 flex items-center justify-between gap-2 text-left text-xs font-bold text-blue-600 hover:bg-blue-50/60 transition-colors"
                   >
                     <span className="flex items-center gap-1.5">
                       <Info className="w-3.5 h-3.5 text-blue-600 shrink-0" />
@@ -3176,7 +3245,7 @@ D. Speedometer`;
                         {hasUnsavedTextChanges
                           ? 'Tekan Simpan Jawaban Dulu'
                           : isQuizReady && needsSaveBeforeStart
-                          ? 'Update ke HP Dulu'
+                          ? `${saveActionLabel} Dulu`
                           : canStartQuiz
                           ? `Kunci: ${keyedCount}/${questions.length} (Siap!)`
                           : `Kunci: ${keyedCount}/${questions.length} (Belum Lengkap)`}
@@ -3190,9 +3259,17 @@ D. Speedometer`;
                     ) : hasUnsavedTextChanges ? (
                       'Kamu baru mengedit teks manual. Buka "Edit Teks / Paste Manual" lalu klik tombol "Simpan Jawaban" dulu sebelum menyimpan atau mulai.'
                     ) : isQuizReady && needsSaveBeforeStart ? (
-                      'Ada perubahan pada kunci jawaban! Klik tombol "Update ke HP" terlebih dahulu agar perubahan tersimpan dan tombol Mulai Kerjakan Soal aktif kembali.'
+                      isAlreadySaved ? (
+                        'Ada perubahan pada kunci jawaban! Klik tombol "Update ke HP" terlebih dahulu agar perubahan tersimpan dan tombol Mulai Kerjakan Soal aktif kembali.'
+                      ) : (
+                        'Kunci jawaban sudah lengkap! Klik tombol "Simpan ke HP" terlebih dahulu agar soal tersimpan dan tombol Mulai Kerjakan Soal aktif.'
+                      )
                     ) : canStartQuiz ? (
-                      'Semua kunci jawaban sudah lengkap! Simpan ke HP atau langsung kerjakan.'
+                      isSavedAndSynced ? (
+                        'Semua kunci jawaban sudah lengkap dan sudah tersimpan di HP! Kamu bisa langsung klik Mulai Kerjakan Soal.'
+                      ) : (
+                        'Semua kunci jawaban sudah lengkap! Simpan ke HP atau langsung kerjakan.'
+                      )
                     ) : (
                       'Tombol Simpan & Mulai terkunci sementara sampai semua soal memiliki kunci jawaban.'
                     )}
@@ -3242,31 +3319,39 @@ D. Speedometer`;
                   <button
                     type="button"
                     onClick={handleSaveCurrentQuiz}
-                    disabled={isSavingQuiz || !isQuizReady}
+                    disabled={!canSaveOrUpdate}
                     title={
-                      !isQuizReady
-                        ? 'Lengkapi dan simpan kunci jawaban terlebih dahulu'
+                      isSavedAndSynced
+                        ? 'Data soal dan kunci jawaban sudah tersimpan & terupdate di HP'
+                        : !isQuizReady
+                        ? 'Lengkapi kunci jawaban terlebih dahulu'
+                        : isAlreadySaved
+                        ? 'Perbarui perubahan kunci ke memori HP'
                         : 'Simpan kuis ke memori HP'
                     }
                     className={`w-full sm:w-auto self-stretch justify-center px-3 sm:px-3.5 py-4 rounded-xl text-sm font-semibold flex items-center gap-1.5 transition-all ${
-                      isQuizReady && !isSavingQuiz
+                      canSaveOrUpdate
                         ? needsSaveBeforeStart
                           ? `text-white active:scale-95 ${theme.primary}`
                           : 'neon-btn-outline active:scale-95'
+                        : isSavedAndSynced
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-not-allowed'
                         : 'bg-slate-200 text-slate-500 border border-slate-300 cursor-not-allowed'
                     }`}
                   >
                     {!isQuizReady ? (
                       <Lock className="w-3.5 h-3.5 shrink-0" />
+                    ) : isSavedAndSynced ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                     ) : (
                       <Save className="w-3.5 h-3.5 shrink-0" />
                     )}
                     <span className="leading-tight text-center">
                       {isSavingQuiz
                         ? 'Menyimpan...'
-                        : hasKeyUpdate || needsSaveBeforeStart
-                        ? 'Update ke HP'
-                        : 'Simpan ke HP'}
+                        : isSavedAndSynced
+                        ? 'Tersimpan di HP'
+                        : saveActionLabel}
                     </span>
                   </button>
                   <button
@@ -3275,7 +3360,7 @@ D. Speedometer`;
                     disabled={!canStartQuiz}
                     title={
                       isQuizReady && needsSaveBeforeStart
-                        ? 'Klik Update ke HP dulu agar tombol Mulai Kerjakan Soal aktif'
+                        ? `Klik ${saveActionLabel} dulu agar tombol Mulai Kerjakan Soal aktif`
                         : !canStartQuiz
                         ? 'Lengkapi kunci jawaban terlebih dahulu'
                         : 'Mulai kerjakan soal'
@@ -3298,7 +3383,8 @@ D. Speedometer`;
                   </button>
                 </div>
               </div>
-            </main>
+              </main>
+            </>
           )}
 
           {/* ================================================================
