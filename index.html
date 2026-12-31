@@ -916,6 +916,93 @@ D. Speedometer`;
     // ========================================================================
     // FUNGSI PARSER OTOMATIS DOKUMEN SOAL PG (TEKS & WORD .DOCX)
     // ========================================================================
+    const MAX_READING_CONTEXT_CHARS = 12000;
+
+    function isDocumentHeaderOrInstruction(text) {
+      const t = (text || '').trim();
+      if (!t) return true;
+      if (/^[\.\_\-\=\s\:]+$/.test(t)) return true;
+      return /^(?:kop\s+sekolah|latihan\s+soal\b|soal\s+latihan\b|bank\s+soal\b|asesmen\b|penilaian\b|ujian\b|ulangan\b|nama\s*[\:\.]|kelas\s*[\:\.]|mata\s+pelajaran|mapel\s*[\:\.]|hari\s*\/?\s*tanggal|tanggal\s*[\:\.]|waktu\s*[\:\.]|semester\s*[\:\.]|tahun\s+pelajaran|petunjuk\b|berilah\s+tanda\s+silang|pilihlah\s+(?:satu\s+)?jawaban|silanglah\b)/i.test(
+        t
+      );
+    }
+
+    function isReadingCueLine(text) {
+      const t = (text || '').trim();
+      if (!t) return false;
+      return /^(?:bacalah|perhatikan\s+(?:teks|bacaan|cerita|paragraf|kutipan|dialog|puisi)|simaklah|teks\s+(?:berikut|bacaan)|bacaan\s+(?:berikut|untuk)|untuk\s+soal\s+nomor|cerita\s+berikut|kutipan\s+(?:teks|cerita|puisi|dialog))/i.test(
+        t
+      );
+    }
+
+    function buildCleanReadingContext(blocks) {
+      if (!Array.isArray(blocks) || blocks.length === 0) return '';
+      const cleaned = blocks
+        .map((b) => (b || '').trim())
+        .filter((b) => b.length >= 12 && !isDocumentHeaderOrInstruction(b));
+      if (cleaned.length === 0) return '';
+      const joined = cleaned.join('\n\n').trim();
+      return joined.length > MAX_READING_CONTEXT_CHARS
+        ? joined.slice(0, MAX_READING_CONTEXT_CHARS)
+        : joined;
+    }
+
+    function extractReadingContextFromText(rawText) {
+      if (!rawText || !rawText.trim()) return '';
+
+      const lines = rawText
+        .replace(/\r\n/g, '\n')
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0);
+
+      const questionRegex = /^(?:soal\s*)?(\d+)[\.\)\:]\s*(.+)$/i;
+      const optionRegex = /^(\*+|\[x\]|\(x\)|✓|✔|•|●|->|=>)?\s*([A-Ea-e])[\.\)]\s*(.+)$/i;
+      const answerKeyHeadingRegex = /^(?:kunci\s*jawaban|daftar\s*kunci)\s*[\:\-]?$/i;
+
+      const readingBlocks = [];
+      let seenFirstQuestion = false;
+      let capturingMidReading = false;
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+
+        if (answerKeyHeadingRegex.test(line) && seenFirstQuestion) {
+          break;
+        }
+
+        if (questionRegex.test(line)) {
+          seenFirstQuestion = true;
+          capturingMidReading = false;
+          continue;
+        }
+
+        if (optionRegex.test(line) || splitInlineOptions(line).length >= 2) {
+          capturingMidReading = false;
+          continue;
+        }
+
+        if (!seenFirstQuestion) {
+          if (!isDocumentHeaderOrInstruction(line)) {
+            readingBlocks.push(line);
+          }
+          continue;
+        }
+
+        if (isReadingCueLine(line)) {
+          capturingMidReading = true;
+          readingBlocks.push(line);
+          continue;
+        }
+
+        if (capturingMidReading && !isDocumentHeaderOrInstruction(line)) {
+          readingBlocks.push(line);
+        }
+      }
+
+      return buildCleanReadingContext(readingBlocks);
+    }
+
     function splitInlineOptions(rawLine) {
       const cleaned = rawLine.replace(/\u00a0/g, ' ').trim();
       if (!cleaned) return [];
@@ -1169,7 +1256,7 @@ D. Speedometer`;
     async function parseDocxWithJSZip(arrayBuffer) {
       const zip = await window.JSZip.loadAsync(arrayBuffer);
       const docFile = zip.file('word/document.xml');
-      if (!docFile) return [];
+      if (!docFile) return { questions: [], readingContext: '' };
 
       const xmlParser = new DOMParser();
       const docXmlStr = await docFile.async('string');
@@ -1510,14 +1597,7 @@ D. Speedometer`;
       const answerKeyHeadingRegex = /^(?:kunci\s*jawaban|daftar\s*kunci)\s*[\:\-]?$/i;
       const singleOptRegex = /^(\*)?\s*([A-Ea-e])[\.\)]\s*(.+)$/;
 
-      const isHeaderOrInstruction = (text) => {
-        const t = text.trim();
-        if (!t) return true;
-        if (/^[\.\_\-\=\s\:]+$/.test(t)) return true;
-        return /^(?:kop\s+sekolah|latihan\s+soal\b|soal\s+latihan\b|bank\s+soal\b|asesmen\b|penilaian\b|ujian\b|ulangan\b|nama\s*[\:\.]|kelas\s*[\:\.]|mata\s+pelajaran|mapel\s*[\:\.]|hari\s*\/?\s*tanggal|tanggal\s*[\:\.]|waktu\s*[\:\.]|semester\s*[\:\.]|tahun\s+pelajaran|petunjuk\b|berilah\s+tanda\s+silang|pilihlah\s+(?:satu\s+)?jawaban|silanglah\b)/i.test(
-          t
-        );
-      };
+      const isHeaderOrInstruction = isDocumentHeaderOrInstruction;
 
       const wordDecimalCount = rawBlocks.filter(
         (b) => b.numFmt === 'decimal' && (b.ilvl === '0' || b.ilvl === null)
@@ -1525,6 +1605,7 @@ D. Speedometer`;
       const docUsesWordQuestionNumbering = wordDecimalCount >= 2;
 
       const questions = [];
+      const readingBlocks = [];
       let currentQuestion = null;
       let pendingImages = [];
 
@@ -1542,12 +1623,17 @@ D. Speedometer`;
       };
 
       const pushCurrentIfValid = () => {
-        if (
-          currentQuestion &&
-          currentQuestion.text.trim().length > 0 &&
-          currentQuestion.options.length >= 2
-        ) {
-          questions.push(finalizeQuestionDetection(currentQuestion));
+        if (currentQuestion) {
+          if (currentQuestion.text.trim().length > 0 && currentQuestion.options.length >= 2) {
+            questions.push(finalizeQuestionDetection(currentQuestion));
+          } else if (
+            currentQuestion.text.trim().length > 0 &&
+            currentQuestion.options.length === 0 &&
+            !isHeaderOrInstruction(currentQuestion.text)
+          ) {
+            // Simpan teks bacaan/cerita di tengah dokumen ke memori bacaan (tidak dibuang)
+            readingBlocks.push(currentQuestion.text.trim());
+          }
         }
         currentQuestion = null;
       };
@@ -1620,6 +1706,19 @@ D. Speedometer`;
           continue;
         }
 
+        // Tangkap pengantar bacaan/cerita di tengah dokumen agar tidak menempel ke pilihan jawaban
+        if (
+          currentQuestion &&
+          currentQuestion.options.length >= 2 &&
+          !isWordTopNumbered &&
+          !isWordLetteredOption &&
+          isReadingCueLine(text)
+        ) {
+          pushCurrentIfValid();
+          readingBlocks.push(text);
+          continue;
+        }
+
         const ansMatch = text.match(answerKeyRegex);
         if (ansMatch && currentQuestion) {
           currentQuestion.correctKey = ansMatch[1].toUpperCase();
@@ -1678,12 +1777,15 @@ D. Speedometer`;
           }
         } else if (images.length > 0) {
           startNewQuestion(text, images);
+        } else if (!isHeaderOrInstruction(text)) {
+          // Simpan teks bacaan/cerita/catatan sebelum soal nomor 1 ke memori bacaan
+          readingBlocks.push(text);
         }
       }
 
       pushCurrentIfValid();
 
-      return questions.map((q, idx) => {
+      const finalQuestions = questions.map((q, idx) => {
         const bottomKey = bottomKeyMap[idx + 1];
         if (!q.correctKey && bottomKey && q.options.some((o) => o.label === bottomKey)) {
           return {
@@ -1695,6 +1797,11 @@ D. Speedometer`;
         }
         return q;
       });
+
+      return {
+        questions: finalQuestions,
+        readingContext: buildCleanReadingContext(readingBlocks)
+      };
     }
 
     // ========================================================================
@@ -1840,6 +1947,7 @@ D. Speedometer`;
       const [quizTitle, setQuizTitle] = useState('');
       const [rawText, setRawText] = useState('');
       const [questions, setQuestions] = useState([]);
+      const [readingContext, setReadingContext] = useState('');
       const [isParsingFile, setIsParsingFile] = useState(false);
       const [parsingFileName, setParsingFileName] = useState('');
 
@@ -2143,6 +2251,7 @@ D. Speedometer`;
             if (parsed.length > 0) {
               setQuizTitle(cleanTitle || 'Latihan Soal');
               setQuestions(parsed);
+              setReadingContext(extractReadingContextFromText(text));
               setRawText(formatQuestionsToText(parsed));
               setCurrentSavedId(null);
               setHasUnsavedTextChanges(false);
@@ -2170,11 +2279,13 @@ D. Speedometer`;
               };
             } else {
               const buffer = await file.arrayBuffer();
-              const parsed = await parseDocxWithJSZip(buffer);
+              const { questions: parsed, readingContext: extractedContext } =
+                await parseDocxWithJSZip(buffer);
               if (parsed.length > 0) {
                 const imgCount = parsed.filter((q) => q.images && q.images.length > 0).length;
                 setQuizTitle(cleanTitle || 'Latihan Soal');
                 setQuestions(parsed);
+                setReadingContext(extractedContext || '');
                 setRawText(formatQuestionsToText(parsed));
                 setCurrentSavedId(null);
                 setHasUnsavedTextChanges(false);
@@ -2291,7 +2402,10 @@ D. Speedometer`;
             const response = await fetch(GEMINI_PROXY_URL, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ questions: payloadQuestions })
+              body: JSON.stringify({
+                questions: payloadQuestions,
+                readingContext
+              })
             });
 
             const data = await response.json().catch(() => ({}));
@@ -2407,12 +2521,14 @@ D. Speedometer`;
           const response = await fetch(GEMINI_PROXY_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ questions: payloadQuestions })
+            body: JSON.stringify({
+              questions: payloadQuestions,
+              readingContext
+            })
           });
 
           const data = await response.json().catch(() => ({}));
 
-          // Deteksi khusus jika kuota model Vision (baca gambar) sedang limit/habis
           if (response.status === 429 || data?.code === 'VISION_LIMIT') {
             showToast(
               'Kuota AI baca gambar sedang habis/penuh. Silakan pilih kunci jawaban soal bergambar ini secara manual ya. (Fitur AI jawab soal teks massal tetap bisa digunakan normal).',
@@ -2426,56 +2542,55 @@ D. Speedometer`;
           }
 
           const rawAns = data?.answers?.[question.id];
-          const cleanAns = typeof rawAns === 'string' ? rawAns.trim().toUpperCase().charAt(0) : '';
+          const cleanAns =
+            typeof rawAns === 'string' ? rawAns.trim().toUpperCase().charAt(0) : '';
 
-          if (!cleanAns || !question.options.some((o) => o.label === cleanAns)) {
+          if (cleanAns && question.options.some((o) => o.label === cleanAns)) {
+            const updatedQuestions = questions.map((q) => {
+              if (q.id !== question.id) return q;
+              return {
+                ...q,
+                correctKey: cleanAns,
+                keySource: 'ai',
+                keySourceDetail: hasImages ? 'Dijawab AI Vision' : 'Dijawab Otomatis'
+              };
+            });
+
+            setQuestions(updatedQuestions);
+            setRawText(formatQuestionsToText(updatedQuestions));
+            setHasUnsavedTextChanges(false);
+            setNeedsSaveBeforeStart(true);
+            setHasKeyUpdate(true);
+            setEditingQuestionId(null);
+
+            if (cardFilter === 'missing' && hasImages) {
+              setKeptMissingImageIds((prev) => {
+                if (prev.has(question.id)) return prev;
+                const next = new Set(prev);
+                next.add(question.id);
+                return next;
+              });
+            } else if (
+              cardFilter === 'missing' &&
+              keptMissingImageIds.size === 0 &&
+              updatedQuestions.every((q) => Boolean(q.correctKey))
+            ) {
+              setCardFilter('all');
+            }
+
             showToast(
-              `AI belum berhasil menentukan jawaban pasti untuk Soal No. ${questionNumber}. Silakan pilih kunci jawabannya secara manual ya.`,
+              <>
+                <AiGroqLabel /> berhasil menjawab Soal No. <strong>{questionNumber}</strong> dengan
+                kunci <strong>{cleanAns}</strong>!
+              </>,
+              'success'
+            );
+          } else {
+            showToast(
+              `AI belum berhasil menemukan kunci untuk Soal No. ${questionNumber}. Silakan pilih secara manual ya.`,
               'info'
             );
-            return;
           }
-
-          const shouldKeepImageCard = cardFilter === 'missing' && hasImages;
-          const updatedQuestions = questions.map((q) => {
-            if (q.id !== question.id) return q;
-            return {
-              ...q,
-              correctKey: cleanAns,
-              keySource: 'ai',
-              keySourceDetail: hasImages ? 'Dijawab AI Vision' : 'Dijawab Otomatis'
-            };
-          });
-
-          setQuestions(updatedQuestions);
-          setRawText(formatQuestionsToText(updatedQuestions));
-          setHasUnsavedTextChanges(false);
-          setNeedsSaveBeforeStart(true);
-          setHasKeyUpdate(true);
-          setEditingQuestionId(null);
-
-          if (shouldKeepImageCard) {
-            setKeptMissingImageIds((prev) => {
-              if (prev.has(question.id)) return prev;
-              const next = new Set(prev);
-              next.add(question.id);
-              return next;
-            });
-          } else if (
-            cardFilter === 'missing' &&
-            keptMissingImageIds.size === 0 &&
-            updatedQuestions.every((q) => Boolean(q.correctKey))
-          ) {
-            setCardFilter('all');
-          }
-
-          showToast(
-            <>
-              <AiGroqLabel /> berhasil menjawab <strong>Soal No. {questionNumber}</strong> (Kunci:{' '}
-              <strong>{cleanAns}</strong>). Silakan cek sekilas untuk memastikan kesesuaian dengan gambar ya!
-            </>,
-            'success'
-          );
         } catch (err) {
           showToast(
             `Gagal menghubungi AI Groq: ${err?.message || 'Periksa koneksi internet dan coba lagi.'}`,
@@ -2507,6 +2622,7 @@ D. Speedometer`;
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               mode: 'explain',
+              readingContext,
               question: {
                 id: question.id,
                 text: question.text,
@@ -2546,7 +2662,7 @@ D. Speedometer`;
           );
           setQuestions(updatedQuestions);
 
-          // Jika paket soal sudah ada di Bank Soal HP, simpan otomatis di belakang layar agar hemat kuota
+          // Jika paket soal sudah tersimpan di Bank Soal HP, langsung auto-save ke IndexedDB
           if (currentSavedId) {
             try {
               const existingRecord = await getSavedQuizById(currentSavedId);
@@ -2554,6 +2670,7 @@ D. Speedometer`;
                 await saveQuizToDB({
                   ...existingRecord,
                   questions: updatedQuestions,
+                  readingContext: existingRecord.readingContext || readingContext,
                   updatedAt: Date.now()
                 });
               }
@@ -2607,6 +2724,7 @@ D. Speedometer`;
             id,
             title: finalTitle,
             questions,
+            readingContext,
             questionCount: questions.length,
             imageCount: imageQuestionCount,
             missingKeyCount,
@@ -2638,6 +2756,7 @@ D. Speedometer`;
 
           setQuizTitle(record.title || 'Latihan Soal');
           setQuestions(record.questions);
+          setReadingContext(record.readingContext || '');
           setRawText(formatQuestionsToText(record.questions));
           setCurrentSavedId(record.id);
           setHasUnsavedTextChanges(false);
@@ -3097,6 +3216,7 @@ D. Speedometer`;
                       setQuizTitle('Latihan Soal Pengetahuan Umum');
                       setRawText(SAMPLE_QUIZ_TEXT);
                       setQuestions(sampleParsed);
+                      setReadingContext('');
                       setCurrentSavedId(null);
                       setHasUnsavedTextChanges(false);
                       setNeedsSaveBeforeStart(false);
