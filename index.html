@@ -1852,6 +1852,7 @@ D. Speedometer`;
       // State Bantuan AI Groq & Toast
       const [isAiSolving, setIsAiSolving] = useState(false);
       const [solvingSingleId, setSolvingSingleId] = useState(null);
+      const [explainingQuestionId, setExplainingQuestionId] = useState(null);
       const [aiProgressText, setAiProgressText] = useState('');
       const [hasUnsavedTextChanges, setHasUnsavedTextChanges] = useState(false);
       const [needsSaveBeforeStart, setNeedsSaveBeforeStart] = useState(false);
@@ -2007,7 +2008,8 @@ D. Speedometer`;
               ...newQ,
               images: preservedImages,
               keySource,
-              keySourceDetail
+              keySourceDetail,
+              explanation: oldQ?.explanation || ''
             };
           });
 
@@ -2481,6 +2483,91 @@ D. Speedometer`;
           );
         } finally {
           setSolvingSingleId(null);
+        }
+      };
+
+      // Minta penjelasan singkat (on-demand per 1 soal) & auto-save ke IndexedDB jika paket sudah tersimpan
+      const handleExplainQuestion = async (question, questionNumber) => {
+        if (!question || isAiSolving || solvingSingleId || explainingQuestionId) return;
+
+        const hasImages = Array.isArray(question.images) && question.images.length > 0;
+        setExplainingQuestionId(question.id);
+
+        try {
+          let preparedImages = [];
+          if (hasImages) {
+            const limitedImages = question.images.slice(0, 3);
+            preparedImages = await Promise.all(
+              limitedImages.map((src) => compressImageDataUrl(src, 768, 0.78))
+            );
+          }
+
+          const response = await fetch(GEMINI_PROXY_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              mode: 'explain',
+              question: {
+                id: question.id,
+                text: question.text,
+                options: question.options.map((o) => ({ label: o.label, text: o.text })),
+                correctKey: question.correctKey || null,
+                images: preparedImages
+              }
+            })
+          });
+
+          const data = await response.json().catch(() => ({}));
+
+          if (response.status === 429 || data?.code === 'VISION_LIMIT') {
+            showToast(
+              'Kuota AI baca gambar sedang penuh. Penjelasan untuk soal bergambar ini belum bisa dibuat saat ini ya.',
+              'info'
+            );
+            return;
+          }
+
+          if (!response.ok) {
+            throw new Error(data?.error || `Server merespons status ${response.status}.`);
+          }
+
+          const explanationText =
+            typeof data?.explanation === 'string' ? data.explanation.trim() : '';
+          if (!explanationText) {
+            showToast(
+              `AI belum berhasil membuat penjelasan untuk Soal No. ${questionNumber}. Coba lagi ya.`,
+              'info'
+            );
+            return;
+          }
+
+          const updatedQuestions = questions.map((q) =>
+            q.id === question.id ? { ...q, explanation: explanationText } : q
+          );
+          setQuestions(updatedQuestions);
+
+          // Jika paket soal sudah ada di Bank Soal HP, simpan otomatis di belakang layar agar hemat kuota
+          if (currentSavedId) {
+            try {
+              const existingRecord = await getSavedQuizById(currentSavedId);
+              if (existingRecord) {
+                await saveQuizToDB({
+                  ...existingRecord,
+                  questions: updatedQuestions,
+                  updatedAt: Date.now()
+                });
+              }
+            } catch (dbErr) {
+              // Abaikan error penyimpanan latar belakang agar penjelasan tetap tampil
+            }
+          }
+        } catch (err) {
+          showToast(
+            `Gagal memuat penjelasan singkat: ${err?.message || 'Periksa koneksi internet dan coba lagi.'}`,
+            'error'
+          );
+        } finally {
+          setExplainingQuestionId(null);
         }
       };
 
@@ -3400,6 +3487,66 @@ D. Speedometer`;
                                   </button>
                                 );
                               })}
+                            </div>
+
+                            {/* Fitur On-Demand: Tombol / Kotak Penjelasan Singkat di Bawah Pilihan Terakhir */}
+                            <div className="pt-1">
+                              {q.explanation ? (
+                                <div className="rounded-xl bg-amber-50/75 border border-amber-200/90 px-3 py-2.5 space-y-1">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-extrabold text-amber-900 flex items-center gap-1">
+                                      <span>💡</span>
+                                      <span>Penjelasan Singkat</span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleExplainQuestion(q, number)}
+                                      disabled={
+                                        isAiSolving ||
+                                        Boolean(solvingSingleId) ||
+                                        Boolean(explainingQuestionId)
+                                      }
+                                      title="Minta AI analisa ulang penjelasan"
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold text-amber-800 bg-white/85 border border-amber-200 hover:bg-amber-100 active:scale-95 transition-all disabled:opacity-50"
+                                    >
+                                      <RotateCcw
+                                        className={`w-3 h-3 shrink-0 ${
+                                          explainingQuestionId === q.id ? 'animate-spin' : ''
+                                        }`}
+                                      />
+                                      <span>
+                                        {explainingQuestionId === q.id ? 'Menganalisa...' : 'Ulangi'}
+                                      </span>
+                                    </button>
+                                  </div>
+                                  <p className="font-quiz text-[14px] sm:text-[15px] text-slate-800 leading-relaxed">
+                                    {q.explanation}
+                                  </p>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleExplainQuestion(q, number)}
+                                  disabled={
+                                    isAiSolving ||
+                                    Boolean(solvingSingleId) ||
+                                    Boolean(explainingQuestionId)
+                                  }
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50/80 text-amber-900 border border-amber-200/90 hover:bg-amber-100/80 hover:border-amber-300 transition-all active:scale-95 disabled:opacity-55 disabled:cursor-wait"
+                                >
+                                  {explainingQuestionId === q.id ? (
+                                    <>
+                                      <Sparkles className="w-3.5 h-3.5 text-amber-600 animate-spin shrink-0" />
+                                      <span>Menganalisa penjelasan...</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <span>💡</span>
+                                      <span>Penjelasan Singkat</span>
+                                    </>
+                                  )}
+                                </button>
+                              )}
                             </div>
                           </div>
                         );
