@@ -402,6 +402,23 @@
       );
       box-shadow: 0 6px 24px -4px rgba(15, 23, 42, 0.42);
     }
+    .odys-divider-line {
+      height: 4px;
+      border-radius: 9999px;
+      background: linear-gradient(
+        90deg,
+        #ff6b6b 0%,
+        #ffa94d 14%,
+        #ffe066 28%,
+        #69db7c 42%,
+        #38d9a9 56%,
+        #4dabf7 70%,
+        #748ffc 82%,
+        #da77f2 92%,
+        #f783ac 100%
+      );
+      box-shadow: 0 2px 10px rgba(77, 171, 247, 0.35);
+    }
     .odys-rainbow-char {
       text-shadow:
         -1px -1px 0 #09090b,
@@ -3134,6 +3151,11 @@ D. Speedometer`;
                   <p className="text-xs text-slate-700 leading-relaxed px-1.5 sm:px-2">
                     Silahkan isi kunci jawaban <strong>MANUAL</strong>, Tekan tombol <strong>Ubah kunci</strong> untuk mengoreksi kunci
                   </p>
+
+                  {/* Garis pemisah bergradasi senada dengan warna header judul */}
+                  <div className="px-1.5 sm:px-2 pt-0.5">
+                    <div className="w-full odys-divider-line" />
+                  </div>
 
                   {/* Filter Ringkas (Muncul jika ada soal kosong atau bergambar) */}
                   {(missingKeyCount > 0 || imageQuestionCount > 0) && questions.length > 0 && (
