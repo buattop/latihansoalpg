@@ -82,6 +82,8 @@
     }
     html, body {
       overscroll-behavior-y: none;
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
     }
 
     /* ======================================================================
@@ -407,7 +409,7 @@
       box-shadow: 0 6px 24px -4px rgba(15, 23, 42, 0.42);
     }
     .odys-divider-line {
-      height: 4px;
+      height: 3px;
       border-radius: 9999px;
       background: linear-gradient(
         90deg,
@@ -3404,6 +3406,11 @@ D. Speedometer`;
                       })}
                     </div>
                   )}
+
+                  {/* Garis penutup bergradasi pelangi (simetris dengan garis atas) */}
+                  <div className="px-1.5 sm:px-2 pt-1">
+                    <div className="w-full odys-divider-line" />
+                  </div>
                 </div>
               </div>
 
@@ -3760,7 +3767,7 @@ D. Speedometer`;
                             </div>
                           )}
 
-                          <p className="font-quiz text-slate-100 font-semibold text-base sm:text-lg leading-relaxed whitespace-pre-line">
+                          <p className="font-quiz text-slate-100 font-semibold text-[15px] sm:text-[16px] leading-relaxed whitespace-pre-line">
                             <span className="text-cyan-400 font-extrabold mr-1.5">
                               {currentIndex + 1}.
                             </span>
@@ -3793,7 +3800,7 @@ D. Speedometer`;
                                   {opt.label}
                                 </span>
                                 <span
-                                  className={`flex-1 font-medium text-sm sm:text-base leading-snug ${
+                                  className={`flex-1 font-medium text-[15px] sm:text-[16px] leading-snug ${
                                     isSelected ? 'text-white' : 'text-slate-200'
                                   }`}
                                 >
