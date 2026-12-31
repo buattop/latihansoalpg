@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Aplikasi Latihan Soal PG (Terhubung Groq AI via Vercel) -->
+<!-- Aplikasi Latihan Soal PG (Terhubung Groq AI & Vision via Vercel) -->
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
@@ -1762,6 +1762,53 @@ D. Speedometer`;
       });
     }
 
+    // Kompres & perkecil resolusi gambar otomatis sebelum dikirim ke Groq Vision agar ringan & hemat kuota
+    function compressImageDataUrl(dataUrl, maxDim = 768, quality = 0.78) {
+      return new Promise((resolve) => {
+        if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+          resolve(dataUrl);
+          return;
+        }
+        try {
+          const img = new Image();
+          img.onload = () => {
+            try {
+              let { width, height } = img;
+              if (width > maxDim || height > maxDim) {
+                if (width >= height) {
+                  height = Math.round((height * maxDim) / width);
+                  width = maxDim;
+                } else {
+                  width = Math.round((width * maxDim) / height);
+                  height = maxDim;
+                }
+              }
+              const canvas = document.createElement('canvas');
+              canvas.width = Math.max(1, width);
+              canvas.height = Math.max(1, height);
+              const ctx = canvas.getContext('2d');
+              if (!ctx) {
+                resolve(dataUrl);
+                return;
+              }
+              // Isi latar putih agar gambar PNG transparan tetap jelas terbaca AI
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              const compressed = canvas.toDataURL('image/jpeg', quality);
+              resolve(compressed || dataUrl);
+            } catch {
+              resolve(dataUrl);
+            }
+          };
+          img.onerror = () => resolve(dataUrl);
+          img.src = dataUrl;
+        } catch {
+          resolve(dataUrl);
+        }
+      });
+    }
+
     // ========================================================================
     // KOMPONEN UTAMA APLIKASI
     // ========================================================================
@@ -1781,6 +1828,7 @@ D. Speedometer`;
 
       // State Bantuan AI Groq & Toast
       const [isAiSolving, setIsAiSolving] = useState(false);
+      const [solvingSingleId, setSolvingSingleId] = useState(null);
       const [aiProgressText, setAiProgressText] = useState('');
       const [hasUnsavedTextChanges, setHasUnsavedTextChanges] = useState(false);
       const [needsSaveBeforeStart, setNeedsSaveBeforeStart] = useState(false);
@@ -2183,7 +2231,7 @@ D. Speedometer`;
           setCardFilter('missing');
           showToast(
             <>
-              Semua soal yang belum berkunci (Nomor <strong>{skippedNumbersText}</strong>) adalah soal bergambar sehingga dilewati dikarenakan aturan limit baca gambar—silakan isi kunci jawabannya secara manual.
+              Semua soal yang belum berkunci (Nomor <strong>{skippedNumbersText}</strong>) adalah soal bergambar sehingga dilewati dikarenakan aturan limit maksimal baca gambar—silakan isi kunci jawabannya secara manual.
             </>,
             'info'
           );
@@ -2267,7 +2315,7 @@ D. Speedometer`;
               <>
                 <AiGroqLabel /> berhasil melengkapi <strong>{filledCount} kunci jawaban teks</strong>. Ada{' '}
                 <strong>{imageItems.length} soal bergambar</strong> (Nomor{' '}
-                <strong>{skippedNumbersText}</strong>) yang dilewati dikarenakan aturan limit baca gambar—silakan isi kunci jawabannya secara manual.
+                <strong>{skippedNumbersText}</strong>) yang dilewati dikarenakan aturan limit maksimal baca gambar—silakan isi kunci jawabannya secara manual.
               </>,
               filledCount > 0 ? 'success' : 'info'
             );
@@ -2303,6 +2351,113 @@ D. Speedometer`;
         } finally {
           setIsAiSolving(false);
           setAiProgressText('');
+        }
+      };
+
+      // Jawab satuan per kartu soal (mendukung soal bergambar via Groq Vision & soal teks)
+      const handleAiSolveSingleQuestion = async (question, questionNumber) => {
+        if (!question || isAiSolving || solvingSingleId) return;
+
+        const hasImages = Array.isArray(question.images) && question.images.length > 0;
+        setSolvingSingleId(question.id);
+
+        try {
+          let preparedImages = [];
+          if (hasImages) {
+            const limitedImages = question.images.slice(0, 3);
+            preparedImages = await Promise.all(
+              limitedImages.map((src) => compressImageDataUrl(src, 768, 0.78))
+            );
+          }
+
+          const payloadQuestions = [
+            {
+              id: question.id,
+              text: question.text,
+              options: question.options.map((o) => ({ label: o.label, text: o.text })),
+              images: preparedImages
+            }
+          ];
+
+          const response = await fetch(GEMINI_PROXY_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ questions: payloadQuestions })
+          });
+
+          const data = await response.json().catch(() => ({}));
+
+          // Deteksi khusus jika kuota model Vision (baca gambar) sedang limit/habis
+          if (response.status === 429 || data?.code === 'VISION_LIMIT') {
+            showToast(
+              'Kuota AI baca gambar sedang habis/penuh. Silakan pilih kunci jawaban soal bergambar ini secara manual ya. (Fitur AI jawab soal teks massal tetap bisa digunakan normal).',
+              'info'
+            );
+            return;
+          }
+
+          if (!response.ok) {
+            throw new Error(data?.error || `Server merespons status ${response.status}.`);
+          }
+
+          const rawAns = data?.answers?.[question.id];
+          const cleanAns = typeof rawAns === 'string' ? rawAns.trim().toUpperCase().charAt(0) : '';
+
+          if (!cleanAns || !question.options.some((o) => o.label === cleanAns)) {
+            showToast(
+              `AI belum berhasil menentukan jawaban pasti untuk Soal No. ${questionNumber}. Silakan pilih kunci jawabannya secara manual ya.`,
+              'info'
+            );
+            return;
+          }
+
+          const shouldKeepImageCard = cardFilter === 'missing' && hasImages;
+          const updatedQuestions = questions.map((q) => {
+            if (q.id !== question.id) return q;
+            return {
+              ...q,
+              correctKey: cleanAns,
+              keySource: 'ai',
+              keySourceDetail: hasImages ? 'Dijawab AI Vision' : 'Dijawab Otomatis'
+            };
+          });
+
+          setQuestions(updatedQuestions);
+          setRawText(formatQuestionsToText(updatedQuestions));
+          setHasUnsavedTextChanges(false);
+          setNeedsSaveBeforeStart(true);
+          setHasKeyUpdate(true);
+          setEditingQuestionId(null);
+
+          if (shouldKeepImageCard) {
+            setKeptMissingImageIds((prev) => {
+              if (prev.has(question.id)) return prev;
+              const next = new Set(prev);
+              next.add(question.id);
+              return next;
+            });
+          } else if (
+            cardFilter === 'missing' &&
+            keptMissingImageIds.size === 0 &&
+            updatedQuestions.every((q) => Boolean(q.correctKey))
+          ) {
+            setCardFilter('all');
+          }
+
+          showToast(
+            <>
+              <AiGroqLabel /> berhasil menjawab <strong>Soal No. {questionNumber}</strong> (Kunci:{' '}
+              <strong>{cleanAns}</strong>). Silakan cek sekilas untuk memastikan kesesuaian dengan gambar ya!
+            </>,
+            'success'
+          );
+        } catch (err) {
+          showToast(
+            `Gagal menghubungi AI Groq: ${err?.message || 'Periksa koneksi internet dan coba lagi.'}`,
+            'error'
+          );
+        } finally {
+          setSolvingSingleId(null);
         }
       };
 
@@ -2707,10 +2862,10 @@ D. Speedometer`;
                       )}
                     </div>
                     <div className="min-w-0">
-                      <h1 className="text-sm sm:text-lg font-black text-white tracking-tight truncate leading-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)]">
+                      <h1 className="text-[18px] sm:text-[22px] font-black text-white tracking-tight truncate leading-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)]">
                         Latihan Soal Khusus PG
                       </h1>
-                      <p className="text-xs sm:text-sm text-white/95 font-bold leading-snug drop-shadow-[0_1px_2px_rgba(0,0,0,0.55)]">
+                      <p className="text-[14px] sm:text-[16px] text-white/95 font-bold leading-snug drop-shadow-[0_1px_2px_rgba(0,0,0,0.55)]">
                         Special app to:{' '}
                         <RainbowNameText text="Devina, Farrel, Kiano" />
                         . Semangat ya belajarnya..
@@ -3116,9 +3271,29 @@ D. Speedometer`;
                                   </button>
                                 </>
                               ) : (
-                                <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border bg-rose-50 text-rose-700 border-rose-200">
-                                  <span>Belum Ada Kunci</span>
-                                </span>
+                                <>
+                                  {hasImages && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleAiSolveSingleQuestion(q, number)}
+                                      disabled={isAiSolving || Boolean(solvingSingleId)}
+                                      title="Minta AI Groq Vision membaca gambar & menjawab soal ini"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold neon-btn-ai text-white transition-all active:scale-95 disabled:opacity-60 disabled:cursor-wait"
+                                    >
+                                      <Sparkles
+                                        className={`w-3 h-3 shrink-0 ${
+                                          solvingSingleId === q.id ? 'animate-spin' : ''
+                                        }`}
+                                      />
+                                      <span>
+                                        {solvingSingleId === q.id ? 'Menganalisis...' : 'Jawab AI'}
+                                      </span>
+                                    </button>
+                                  )}
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border bg-rose-50 text-rose-700 border-rose-200">
+                                    <span>Belum Ada Kunci</span>
+                                  </span>
+                                </>
                               )}
                             </div>
 
