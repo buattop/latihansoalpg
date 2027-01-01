@@ -1969,9 +1969,7 @@ D. Speedometer`;
       const [showPdfTips, setShowPdfTips] = useState(false);
       const [showRawEditor, setShowRawEditor] = useState(false);
       const [iconLoadError, setIconLoadError] = useState(false);
-      const [cardFilter, setCardFilter] = useState('all');
       const [editingQuestionId, setEditingQuestionId] = useState(null);
-      const [keptMissingImageIds, setKeptMissingImageIds] = useState(() => new Set());
 
       // State Mode Kuiz Soal
       const [currentIndex, setCurrentIndex] = useState(0);
@@ -2002,10 +2000,10 @@ D. Speedometer`;
       const isQuizReady = questions.length > 0 && missingKeyCount === 0 && !hasUnsavedTextChanges;
       const isAlreadySaved = Boolean(currentSavedId);
       const hasPendingChanges = hasKeyUpdate || needsSaveBeforeStart;
-      const saveActionLabel = isAlreadySaved ? 'Update ke HP' : 'Simpan ke HP';
       const isSavedAndSynced = isQuizReady && isAlreadySaved && !hasPendingChanges;
       const canSaveOrUpdate = isQuizReady && !isSavingQuiz && (!isAlreadySaved || hasPendingChanges);
-      const canStartQuiz = isQuizReady && !needsSaveBeforeStart;
+      // Begitu semua soal terisi kuncinya, tombol Mulai Kerjakan Soal langsung otomatis aktif
+      const canStartQuiz = isQuizReady;
 
       // Ringkasan progres Mode Kuiz Soal
       const answeredCount = questions.filter((q) => Boolean(userAnswers[q.id])).length;
@@ -2015,14 +2013,8 @@ D. Speedometer`;
         .filter((idx) => idx !== -1);
       const otherUnansweredIndex = unansweredIndices.find((idx) => idx !== currentIndex);
 
-      // Daftar kartu soal yang sudah difilter di Mode Setting
-      const filteredQuestionItems = questions
-        .map((q, idx) => ({ q, number: idx + 1 }))
-        .filter(({ q }) => {
-          if (cardFilter === 'missing') return !q.correctKey || keptMissingImageIds.has(q.id);
-          if (cardFilter === 'images') return Array.isArray(q.images) && q.images.length > 0;
-          return true;
-        });
+      // Daftar seluruh kartu soal secara utuh (tanpa tombol filter)
+      const allQuestionItems = questions.map((q, idx) => ({ q, number: idx + 1 }));
 
       const showToast = (message, type = 'info') => {
         setToast({ message, type });
@@ -2040,22 +2032,6 @@ D. Speedometer`;
       useEffect(() => {
         refreshSavedQuizzes();
       }, []);
-
-      // Bersihkan penahan kartu bergambar saat berpindah keluar dari tab "Belum Berkunci"
-      useEffect(() => {
-        if (cardFilter !== 'missing' && keptMissingImageIds.size > 0) {
-          setKeptMissingImageIds(new Set());
-        }
-      }, [cardFilter, keptMissingImageIds.size]);
-
-      // Otomatis kembali ke filter "Semua" jika tab filter yang sedang aktif sudah kosong
-      useEffect(() => {
-        if (cardFilter === 'missing' && missingKeyCount === 0 && keptMissingImageIds.size === 0) {
-          setCardFilter('all');
-        } else if (cardFilter === 'images' && imageQuestionCount === 0) {
-          setCardFilter('all');
-        }
-      }, [cardFilter, missingKeyCount, imageQuestionCount, keptMissingImageIds.size]);
 
       // Tandai nomor soal yang pernah dikunjungi & gulir otomatis strip nomor soal
       useEffect(() => {
@@ -2082,67 +2058,9 @@ D. Speedometer`;
       }, [currentIndex, activeMode, isFinished, questions.length]);
 
       // ======================================================================
-      // HANDLER MODE SETTING (EDIT MANUAL, PILIH KUNCI, UNGGAH, SIMPAN, AI)
+      // HANDLER MODE SETTING (EDIT MANUAL, PILIH KUNCI, UNGGAH, AUTO-SAVE, AI)
       // ======================================================================
-      const handleConvertText = () => {
-        try {
-          const parsed = parseQuizText(rawText, { isFromUpload: false });
-          if (parsed.length === 0) {
-            showToast(
-              'Format soal belum terbaca. Pastikan ada nomor soal (1., 2.) dan pilihan (A., B., C., D.).',
-              'error'
-            );
-            return;
-          }
-
-          // Pertahankan gambar & sumber kunci lama berdasarkan urutan nomor soal
-          const mergedWithImages = parsed.map((newQ, idx) => {
-            const oldQ = questions[idx];
-            const preservedImages = oldQ?.images || [];
-            let keySource = newQ.keySource;
-            let keySourceDetail = newQ.keySourceDetail;
-
-            if (newQ.correctKey) {
-              if (oldQ && oldQ.correctKey === newQ.correctKey && oldQ.keySource) {
-                keySource = oldQ.keySource;
-                keySourceDetail = oldQ.keySourceDetail;
-              } else {
-                keySource = 'manual';
-                keySourceDetail = 'Tanda Bintang (*) Manual';
-              }
-            }
-
-            return {
-              ...newQ,
-              images: preservedImages,
-              keySource,
-              keySourceDetail,
-              explanation: oldQ?.explanation || ''
-            };
-          });
-
-          setQuestions(mergedWithImages);
-          setHasUnsavedTextChanges(false);
-          setNeedsSaveBeforeStart(true);
-          setHasKeyUpdate(true);
-          setCardFilter('all');
-          setEditingQuestionId(null);
-          showToast(
-            `Jawaban berhasil disimpan! (${mergedWithImages.length} soal diperbarui)`,
-            'success'
-          );
-        } catch (err) {
-          showToast('Terjadi kesalahan saat memproses teks soal.', 'error');
-        }
-      };
-
       const handleManualSelectKey = (questionId, optionLabel) => {
-        const targetQuestion = questions.find((q) => q.id === questionId);
-        const wasUnanswered = !targetQuestion?.correctKey;
-        const isImageQuestion =
-          Array.isArray(targetQuestion?.images) && targetQuestion.images.length > 0;
-        const shouldKeepImageCard = cardFilter === 'missing' && isImageQuestion;
-
         const updatedQuestions = questions.map((q) => {
           if (q.id !== questionId) return q;
           return {
@@ -2158,49 +2076,6 @@ D. Speedometer`;
         setNeedsSaveBeforeStart(true);
         setHasKeyUpdate(true);
         setEditingQuestionId(null);
-
-        if (shouldKeepImageCard) {
-          // Pertahankan kartu soal bergambar di tempat dalam kondisi terkunci (disable)
-          setKeptMissingImageIds((prev) => {
-            if (prev.has(questionId)) return prev;
-            const next = new Set(prev);
-            next.add(questionId);
-            return next;
-          });
-
-          // Auto-scroll halus ke soal berikutnya di bawahnya jika soal baru saja diisi
-          if (wasUnanswered) {
-            const currentPos = filteredQuestionItems.findIndex(({ q }) => q.id === questionId);
-            if (currentPos !== -1) {
-              const nextItems = filteredQuestionItems.slice(currentPos + 1);
-              const nextTarget =
-                nextItems.find(({ q }) => !q.correctKey) || nextItems[0] || null;
-
-              if (nextTarget) {
-                setTimeout(() => {
-                  const container = cardListScrollRef.current;
-                  const nextEl = questionCardRefs.current[nextTarget.q.id];
-                  if (container && nextEl) {
-                    container.scrollTo({
-                      top: Math.max(0, nextEl.offsetTop - 8),
-                      behavior: 'smooth'
-                    });
-                  }
-                }, 350);
-              }
-            }
-          }
-          return;
-        }
-
-        // Langsung pindah ke tab "Semua" begitu semua soal yang tadinya kosong sudah berkunci
-        if (
-          cardFilter === 'missing' &&
-          keptMissingImageIds.size === 0 &&
-          updatedQuestions.every((q) => Boolean(q.correctKey))
-        ) {
-          setCardFilter('all');
-        }
       };
 
       const handleClearQuestionKey = (questionId) => {
@@ -2219,12 +2094,6 @@ D. Speedometer`;
         setNeedsSaveBeforeStart(true);
         setHasKeyUpdate(true);
         setEditingQuestionId(null);
-        setKeptMissingImageIds((prev) => {
-          if (!prev.has(questionId)) return prev;
-          const next = new Set(prev);
-          next.delete(questionId);
-          return next;
-        });
       };
 
       const handleFileUpload = async (event) => {
@@ -2257,7 +2126,6 @@ D. Speedometer`;
               setHasUnsavedTextChanges(false);
               setNeedsSaveBeforeStart(false);
               setHasKeyUpdate(false);
-              setCardFilter('all');
               setShowRawEditor(false);
               setEditingQuestionId(null);
               pendingToast = {
@@ -2291,7 +2159,6 @@ D. Speedometer`;
                 setHasUnsavedTextChanges(false);
                 setNeedsSaveBeforeStart(false);
                 setHasKeyUpdate(false);
-                setCardFilter('all');
                 setShowRawEditor(false);
                 setEditingQuestionId(null);
                 pendingToast = {
@@ -2364,10 +2231,9 @@ D. Speedometer`;
         const skippedNumbersText = imageItems.map((item) => item.number).join(', ');
 
         if (textOnlyItems.length === 0 && imageItems.length > 0) {
-          setCardFilter('missing');
           showToast(
             <>
-              Semua soal yang belum berkunci (Nomor <strong>{skippedNumbersText}</strong>) adalah soal bergambar sehingga dilewati dikarenakan aturan limit maksimal baca gambar—silakan isi kunci jawabannya secara manual.
+              Semua soal yang belum berkunci (Nomor <strong>{skippedNumbersText}</strong>) adalah soal bergambar sehingga dilewati dikarenakan aturan limit maksimal baca gambar—silakan isi kunci jawabannya secara manual atau klik tombol <strong>Jawab AI</strong> di kartu soal bergambar tersebut.
             </>,
             'info'
           );
@@ -2449,26 +2315,22 @@ D. Speedometer`;
           }
 
           if (imageItems.length > 0) {
-            setCardFilter('missing');
             showToast(
               <>
                 <AiGroqLabel /> berhasil melengkapi <strong>{filledCount} kunci jawaban teks</strong>. Ada{' '}
                 <strong>{imageItems.length} soal bergambar</strong> (Nomor{' '}
-                <strong>{skippedNumbersText}</strong>) yang dilewati dikarenakan aturan limit maksimal baca gambar—silakan isi kunci jawabannya secara manual.
+                <strong>{skippedNumbersText}</strong>) yang dilewati dikarenakan aturan limit maksimal baca gambar—silakan isi kunci jawabannya secara manual atau klik tombol <strong>Jawab AI</strong> di kartu soalnya.
               </>,
               filledCount > 0 ? 'success' : 'info'
             );
           } else if (filledCount > 0 && remainingMissing === 0) {
-            setCardFilter('all');
-            const actionText = currentSavedId ? 'Update ke HP' : 'Simpan ke HP';
             showToast(
               <>
-                <AiGroqLabel /> berhasil melengkapi <strong>{filledCount} kunci jawaban</strong>! Klik "{actionText}" dulu ya untuk mengaktifkan tombol Mulai Kerjakan Soal.
+                <AiGroqLabel /> berhasil melengkapi <strong>{filledCount} kunci jawaban</strong> dan otomatis tersimpan di HP! Kamu bisa langsung klik <strong>Mulai Kerjakan Soal</strong>.
               </>,
               'success'
             );
           } else if (filledCount > 0) {
-            setCardFilter('missing');
             showToast(
               <>
                 <AiGroqLabel /> berhasil melengkapi <strong>{filledCount} kunci jawaban</strong>. Masih ada{' '}
@@ -2493,7 +2355,7 @@ D. Speedometer`;
         }
       };
 
-      // Jawab satuan per kartu soal (mendukung soal bergambar via Groq Vision & soal teks)
+      // Jawab satuan per kartu soal (khusus soal bergambar via Groq Vision)
       const handleAiSolveSingleQuestion = async (question, questionNumber) => {
         if (!question || isAiSolving || solvingSingleId) return;
 
@@ -2562,21 +2424,6 @@ D. Speedometer`;
             setNeedsSaveBeforeStart(true);
             setHasKeyUpdate(true);
             setEditingQuestionId(null);
-
-            if (cardFilter === 'missing' && hasImages) {
-              setKeptMissingImageIds((prev) => {
-                if (prev.has(question.id)) return prev;
-                const next = new Set(prev);
-                next.add(question.id);
-                return next;
-              });
-            } else if (
-              cardFilter === 'missing' &&
-              keptMissingImageIds.size === 0 &&
-              updatedQuestions.every((q) => Boolean(q.correctKey))
-            ) {
-              setCardFilter('all');
-            }
 
             showToast(
               <>
@@ -2711,7 +2558,7 @@ D. Speedometer`;
         return candidate;
       };
 
-      // Simpan ke HP tanpa pop-up notifikasi; otomatis beri nomor (2), (3) jika judul sudah ada
+      // Simpan/Update otomatis secara diam-diam ke IndexedDB HP tanpa pop-up notifikasi
       const handleSaveCurrentQuiz = async () => {
         if (!canSaveOrUpdate) return;
 
@@ -2737,14 +2584,22 @@ D. Speedometer`;
           setCurrentSavedId(id);
           setNeedsSaveBeforeStart(false);
           setHasKeyUpdate(false);
-          setEditingQuestionId(null);
           await refreshSavedQuizzes();
         } catch (err) {
+          setNeedsSaveBeforeStart(false);
+          setHasKeyUpdate(false);
           showToast(`Gagal menyimpan ke memori HP: ${err?.message || 'Coba lagi.'}`, 'error');
         } finally {
           setIsSavingQuiz(false);
         }
       };
+
+      // Pemicu Auto-Save & Auto-Update diam-diam setiap kali semua soal terisi penuh atau kunci diubah
+      useEffect(() => {
+        if (canSaveOrUpdate) {
+          handleSaveCurrentQuiz();
+        }
+      }, [canSaveOrUpdate, questions, quizTitle, currentSavedId]);
 
       const handleLoadSavedQuiz = async (id, startImmediately = false) => {
         try {
@@ -2762,7 +2617,6 @@ D. Speedometer`;
           setHasUnsavedTextChanges(false);
           setNeedsSaveBeforeStart(false);
           setHasKeyUpdate(false);
-          setCardFilter('all');
           setShowRawEditor(false);
           setEditingQuestionId(null);
 
@@ -3105,751 +2959,691 @@ D. Speedometer`;
               </header>
 
               <main className="max-w-3xl mx-auto px-2 sm:px-4 py-4 sm:py-6 space-y-5 pb-12">
-              {/* Kartu Bank Soal Tersimpan di HP (IndexedDB) */}
-              {savedQuizzes.length > 0 && (
-                <section className="neon-card rounded-2xl p-4 sm:p-5 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base">
-                      <HardDrive className="w-4 h-4 text-indigo-600 shrink-0" />
-                      <span>Bank Soal Tersimpan di HP ({savedQuizzes.length})</span>
-                    </h2>
-                  </div>
-
-                  <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
-                    {savedQuizzes.map((item) => {
-                      const isCurrent = currentSavedId === item.id;
-                      const isConfirmingDelete = confirmDeleteId === item.id;
-                      return (
-                        <div
-                          key={item.id}
-                          className={`rounded-xl p-3 border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
-                            isCurrent
-                              ? 'bg-cyan-50/70 border-cyan-400'
-                              : 'bg-slate-50/80 border-slate-200 hover:border-indigo-300'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <p className="font-bold text-slate-800 text-xs sm:text-sm truncate">
-                              {item.title}
-                            </p>
-                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 mt-0.5">
-                              <span>{item.questionCount} soal</span>
-                              {item.imageCount > 0 && (
-                                <span className="text-cyan-700 font-semibold">
-                                  • {item.imageCount} bergambar
-                                </span>
-                              )}
-                              {isCurrent && (
-                                <span className="px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-800 font-bold text-[10px]">
-                                  Sedang Dibuka
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {isConfirmingDelete ? (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteSavedQuiz(item.id)}
-                                  className="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 active:scale-95"
-                                >
-                                  Ya, Hapus
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(null)}
-                                  className="px-2.5 py-1.5 rounded-lg bg-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-300 active:scale-95"
-                                >
-                                  Batal
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => handleLoadSavedQuiz(item.id, true)}
-                                  className="px-3 py-1.5 rounded-lg neon-btn-primary text-white text-xs font-bold flex items-center gap-1 active:scale-95"
-                                >
-                                  <Play className="w-3 h-3" />
-                                  <span>Kerjakan</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleLoadSavedQuiz(item.id, false)}
-                                  title="Buka di Setting"
-                                  className="px-2.5 py-1.5 rounded-lg neon-btn-outline text-xs font-semibold flex items-center gap-1 active:scale-95"
-                                >
-                                  <Edit3 className="w-3 h-3" />
-                                  <span>Edit</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(item.id)}
-                                  title="Hapus dari HP"
-                                  className="p-1.5 rounded-lg bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100 active:scale-95"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
-
-              {/* Kartu Unggah Dokumen & Judul Kuis */}
-              <section className="neon-card rounded-2xl p-4 sm:p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base">
-                    <FileText className="w-4 h-4 text-cyan-600 shrink-0" />
-                    <span>Unggah Soal PG</span>
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const sampleParsed = parseQuizText(SAMPLE_QUIZ_TEXT);
-                      setQuizTitle('Latihan Soal Pengetahuan Umum');
-                      setRawText(SAMPLE_QUIZ_TEXT);
-                      setQuestions(sampleParsed);
-                      setReadingContext('');
-                      setCurrentSavedId(null);
-                      setHasUnsavedTextChanges(false);
-                      setNeedsSaveBeforeStart(false);
-                      setHasKeyUpdate(false);
-                      setCardFilter('all');
-                      setShowRawEditor(false);
-                      setEditingQuestionId(null);
-                      showToast('Contoh soal berhasil dimuat!', 'success');
-                    }}
-                    className="text-xs font-bold text-indigo-600 hover:text-cyan-600 underline underline-offset-2"
-                  >
-                    Muat Contoh Soal
-                  </button>
-                </div>
-
-                {/* Zona Unggah File Word (.docx) & Teks (.txt) */}
-                <div>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".docx,.txt,.pdf"
-                    onChange={handleFileUpload}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={isParsingFile}
-                    className="w-full neon-upload rounded-2xl p-5 sm:p-6 flex flex-col items-center justify-center text-center gap-3 transition-all active:scale-[0.99] cursor-pointer"
-                  >
-                    {/* Ikon Cyber Upload Neon Dark (Bentuk Bulat Sempurna) */}
-                    <div className="relative w-14 h-14 flex items-center justify-center">
-                      <div className="absolute inset-0 rounded-full neon-dark-radar pointer-events-none" />
-                      <div className="relative w-14 h-14 rounded-full p-[2px] overflow-hidden neon-dark-upload-shell">
-                        <div className="absolute -inset-[50%] neon-dark-upload-border" />
-                        <div className="relative z-10 w-full h-full rounded-full neon-dark-upload-core flex items-center justify-center overflow-hidden">
-                          <div className="absolute inset-0 neon-dark-scan pointer-events-none" />
-                          <Upload className="w-6 h-6 text-cyan-300 neon-cyber-arrow relative z-10" />
-                        </div>
-                      </div>
+                {/* Kartu Bank Soal Tersimpan di HP (IndexedDB) */}
+                {savedQuizzes.length > 0 && (
+                  <section className="neon-card rounded-2xl p-4 sm:p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base">
+                        <HardDrive className="w-4 h-4 text-indigo-600 shrink-0" />
+                        <span>Bank Soal Tersimpan di HP ({savedQuizzes.length})</span>
+                      </h2>
                     </div>
 
-                    <div className="space-y-1">
-                      <p className="text-sm sm:text-base font-extrabold text-slate-900">
-                        {isParsingFile
-                          ? 'Sedang membaca dokumen soal...'
-                          : 'Klik/Unggah SOAL file Word (.docx / .txt)'}
-                      </p>
-                      <p className="text-xs text-slate-500 max-w-md">
-                        Mendukung file Microsoft Word <strong>.docx</strong> (otomatis membaca gambar &amp; kunci bertanda) dan file teks <strong>.txt</strong>.
-                      </p>
-                    </div>
-                  </button>
-                </div>
-
-                {/* Panduan Singkat Konversi PDF ke Word */}
-                <div className="rounded-xl border-[1.5px] border-blue-200/80 bg-white overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => setShowPdfTips((prev) => !prev)}
-                    className="w-full px-3.5 py-1.5 flex items-center justify-between gap-2 text-left text-xs font-bold text-blue-600 hover:bg-blue-50/60 transition-colors"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <Info className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                      <span>Punya soal dalam bentuk PDF? Lihat cara cepat ubah ke Word (.docx)</span>
-                    </span>
-                    <ChevronDown
-                      className={`w-4 h-4 text-blue-600 shrink-0 transition-transform duration-200 ${
-                        showPdfTips ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-                  {showPdfTips && (
-                    <div className="px-3.5 pb-3.5 pt-2 text-xs text-slate-700 space-y-2 border-t border-blue-100 bg-white">
-                      <p className="leading-relaxed">
-                        Agar teks soal dan gambarnya terbaca rapi tanpa berantakan, ubah file PDF kamu menjadi <strong>.docx</strong> terlebih dahulu. Bisa pilih salah 1 tools di bawah ini:
-                      </p>
-                      <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
-                        <a
-                          href="https://tools.pdf24.org/en/pdf-to-word"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold hover:bg-indigo-100 active:scale-[0.99] transition-all"
-                        >
-                          <span>PDF24 ke Word</span>
-                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                        </a>
-                        <a
-                          href="https://smallpdf.com/id/pdf-ke-word"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 font-bold hover:bg-sky-100 active:scale-[0.99] transition-all"
-                        >
-                          <span>Smallpdf ke Word</span>
-                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                        </a>
-                        <a
-                          href="https://www.ilovepdf.com/pdf_to_word"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-bold hover:bg-rose-100 active:scale-[0.99] transition-all"
-                        >
-                          <span>iLovePDF ke Word</span>
-                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                        </a>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </section>
-
-              {/* Kartu Terpadu: Judul Latihan + Edit Soal & Kunci Jawaban */}
-              <div className="neon-card rounded-2xl px-1.5 py-3.5 sm:px-2.5 sm:py-4 space-y-4">
-                {/* Bagian Atas: Nama File / Soal (Terkunci / Otomatis dari File, Ukuran Font Sama dengan Label) */}
-                <div className="space-y-1.5 px-1.5 sm:px-2 pb-3.5 border-b border-indigo-100/90">
-                  <label
-                    htmlFor="quiz-title-input"
-                    className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base"
-                  >
-                    <FileText className="w-4 h-4 text-blue-600 shrink-0" />
-                    <span>Nama File / Soal</span>
-                  </label>
-                  <input
-                    id="quiz-title-input"
-                    type="text"
-                    value={quizTitle}
-                    disabled
-                    readOnly
-                    placeholder="Terisi otomatis dari nama file yang diunggah..."
-                    className="w-full px-3.5 py-2 rounded-xl text-sm sm:text-base font-bold bg-slate-50 text-blue-600 placeholder:text-slate-400 placeholder:font-normal border border-indigo-200/80 cursor-not-allowed select-none"
-                  />
-                </div>
-
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-1.5 sm:px-2">
-                    <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base">
-                      <BookOpen className="w-4 h-4 text-indigo-600 shrink-0" />
-                      <span>
-                        Edit Soal &amp; Kunci Jawaban{' '}
-                        <span className="text-blue-600 font-extrabold">({questions.length} Soal)</span>
-                      </span>
-                    </h2>
-                  </div>
-
-                  <p className="text-xs text-slate-700 leading-relaxed px-1.5 sm:px-2">
-                    Silahkan isi kunci jawaban <strong>MANUAL</strong>, Tekan tombol <strong>Ubah kunci</strong> untuk mengoreksi kunci
-                  </p>
-
-                  {/* Garis pemisah bergradasi senada dengan warna header judul */}
-                  <div className="px-1.5 sm:px-2 pt-0.5">
-                    <div className="w-full odys-divider-line" />
-                  </div>
-
-                  {/* Filter Ringkas (Muncul jika ada soal kosong atau bergambar) */}
-                  {(missingKeyCount > 0 || imageQuestionCount > 0) && questions.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5 px-1.5 sm:px-2">
-                      <button
-                        type="button"
-                        onClick={() => setCardFilter('all')}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                          cardFilter === 'all'
-                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                            : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300'
-                        }`}
-                      >
-                        Semua ({questions.length})
-                      </button>
-                      {(missingKeyCount > 0 ||
-                        (cardFilter === 'missing' && keptMissingImageIds.size > 0)) && (
-                        <button
-                          type="button"
-                          onClick={() => setCardFilter('missing')}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                            cardFilter === 'missing'
-                              ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
-                              : 'bg-amber-50 text-amber-800 border-amber-200 hover:border-amber-400'
-                          }`}
-                        >
-                          Belum Berkunci ({missingKeyCount})
-                        </button>
-                      )}
-                      {imageQuestionCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setCardFilter('images')}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                            cardFilter === 'images'
-                              ? 'bg-cyan-600 text-white border-cyan-600 shadow-sm'
-                              : 'bg-cyan-50 text-cyan-800 border-cyan-200 hover:border-cyan-400'
-                          }`}
-                        >
-                          Bergambar ({imageQuestionCount})
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Daftar Kartu Soal Berurutan */}
-                  {questions.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-6 text-center text-xs text-slate-500">
-                      Belum ada soal yang dimuat. Unggah file <strong>.docx / .txt</strong> di atas atau klik <strong>Muat Contoh Soal</strong>.
-                    </div>
-                  ) : filteredQuestionItems.length === 0 ? (
-                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-5 text-center space-y-2">
-                      <p className="text-xs font-bold text-emerald-800">
-                        Tidak ada soal pada filter ini.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setCardFilter('all')}
-                        className="px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-700 text-xs font-bold hover:bg-emerald-50"
-                      >
-                        Tampilkan Semua Soal
-                      </button>
-                    </div>
-                  ) : (
-                    <div
-                      ref={cardListScrollRef}
-                      className="relative space-y-2.5 max-h-[34rem] overflow-y-auto pr-0.5"
-                    >
-                      {filteredQuestionItems.map(({ q, number }) => {
-                        const hasKey = Boolean(q.correctKey);
-                        const isEditingCard = !hasKey || editingQuestionId === q.id;
-                        const hasImages = Array.isArray(q.images) && q.images.length > 0;
-
+                    <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+                      {savedQuizzes.map((item) => {
+                        const isCurrent = currentSavedId === item.id;
+                        const isConfirmingDelete = confirmDeleteId === item.id;
                         return (
                           <div
-                            key={q.id}
-                            ref={(el) => {
-                              if (el) questionCardRefs.current[q.id] = el;
-                              else delete questionCardRefs.current[q.id];
-                            }}
-                            className={`rounded-xl px-2.5 py-3 sm:px-3 sm:py-3.5 border-2 transition-all space-y-2.5 ${
-                              hasKey && isEditingCard
-                                ? 'bg-white border-emerald-400 ring-2 ring-emerald-200/80 shadow-md'
-                                : hasKey
-                                ? 'bg-white border-slate-300/90 shadow-none'
-                                : 'bg-white border-amber-300 shadow-[0_2px_12px_-4px_rgba(245,158,11,0.28)]'
+                            key={item.id}
+                            className={`rounded-xl p-3 border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                              isCurrent
+                                ? 'bg-cyan-50/70 border-cyan-400'
+                                : 'bg-slate-50/80 border-slate-200 hover:border-indigo-300'
                             }`}
                           >
-                            {/* Baris Atas Kartu: Hanya Tombol Ubah Kunci (atau penanda jika belum berkunci) */}
-                            <div className="flex items-center justify-end gap-1.5">
-                              {hasKey ? (
-                                <>
-                                  {isEditingCard && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleClearQuestionKey(q.id)}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100 hover:border-rose-300 transition-all active:scale-95"
-                                    >
-                                      <RotateCcw className="w-3 h-3 shrink-0" />
-                                      <span>Hapus kunci</span>
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (isEditingCard) {
-                                        setEditingQuestionId(null);
-                                      } else {
-                                        setEditingQuestionId(q.id);
-                                        setNeedsSaveBeforeStart(true);
-                                        setHasKeyUpdate(true);
-                                      }
-                                    }}
-                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all active:scale-95 ${
-                                      isEditingCard
-                                        ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
-                                        : 'bg-white text-indigo-700 border-indigo-200 hover:border-emerald-400 hover:bg-emerald-50'
-                                    }`}
-                                  >
-                                    {isEditingCard ? (
-                                      <>
-                                        <X className="w-3 h-3 shrink-0" />
-                                        <span>Batal</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Edit3 className="w-3 h-3 shrink-0" />
-                                        <span>Ubah kunci</span>
-                                      </>
-                                    )}
-                                  </button>
-                                </>
-                              ) : (
-                                <>
-                                  {hasImages && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleAiSolveSingleQuestion(q, number)}
-                                      disabled={isAiSolving || Boolean(solvingSingleId)}
-                                      title="Minta AI Groq Vision membaca gambar & menjawab soal ini"
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold neon-btn-ai text-white transition-all active:scale-95 disabled:opacity-60 disabled:cursor-wait"
-                                    >
-                                      <Sparkles
-                                        className={`w-3 h-3 shrink-0 ${
-                                          solvingSingleId === q.id ? 'animate-spin' : ''
-                                        }`}
-                                      />
-                                      <span>
-                                        {solvingSingleId === q.id ? 'Menganalisis...' : 'Jawab AI'}
-                                      </span>
-                                    </button>
-                                  )}
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border bg-rose-50 text-rose-700 border-rose-200">
-                                    <span>Belum Ada Kunci</span>
+                            <div className="min-w-0">
+                              <p className="font-bold text-slate-800 text-xs sm:text-sm truncate">
+                                {item.title}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 mt-0.5">
+                                <span>{item.questionCount} soal</span>
+                                {item.imageCount > 0 && (
+                                  <span className="text-cyan-700 font-semibold">
+                                    • {item.imageCount} bergambar
                                   </span>
-                                </>
-                              )}
+                                )}
+                                {isCurrent && (
+                                  <span className="px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-800 font-bold text-[10px]">
+                                    Sedang Dibuka
+                                  </span>
+                                )}
+                              </div>
                             </div>
 
-                            {/* Pratinjau Gambar Asli (Jika Soal Mengandung Gambar) */}
-                            {hasImages && (
-                              <div className="space-y-2">
-                                {q.images.map((src, imgIdx) => (
-                                  <div
-                                    key={imgIdx}
-                                    className="bg-slate-50 p-2 rounded-xl border border-slate-200"
-                                  >
-                                    <img
-                                      src={src}
-                                      alt={`Gambar soal nomor ${number}`}
-                                      className="max-h-52 w-auto max-w-full mx-auto rounded-lg object-contain"
-                                    />
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-
-                            {/* Teks Pertanyaan dengan Nomor Soal di Depan (Plus Jakarta Sans, Hitam Pekat, & 15px di HP) */}
-                            <p className="font-quiz text-[15px] sm:text-[16px] font-semibold leading-relaxed whitespace-pre-line text-black">
-                              <span className="font-extrabold mr-1.5">{number}.</span>
-                              {q.text}
-                            </p>
-
-                            {/* Petunjuk singkat saat mode ubah sedang dibuka pada kartu berkunci */}
-                            {hasKey && isEditingCard && (
-                              <div className="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-900">
-                                Ketuk pilihan jawaban baru di bawah ini, atau tekan <strong>Hapus kunci</strong> jika ingin dijawab oleh AI.
-                              </div>
-                            )}
-
-                            {/* Tombol Pilihan Jawaban (Plus Jakarta Sans, Hitam Pekat 15px saat belum dipilih) */}
-                            <div className="space-y-1.5 pt-0.5">
-                              {q.options.map((opt) => {
-                                const isSelected = q.correctKey === opt.label;
-                                return (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {isConfirmingDelete ? (
+                                <>
                                   <button
-                                    key={opt.label}
                                     type="button"
-                                    disabled={!isEditingCard}
-                                    onClick={() => {
-                                      if (isEditingCard) {
-                                        handleManualSelectKey(q.id, opt.label);
-                                      }
-                                    }}
-                                    className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 sm:px-3 sm:py-1.5 rounded-xl text-left font-quiz text-[15px] sm:text-[16px] transition-all border ${
-                                      isEditingCard
-                                        ? isSelected
-                                          ? 'bg-emerald-50 border-emerald-400 text-black font-semibold shadow-sm cursor-pointer active:scale-[0.98]'
-                                          : 'bg-white border-slate-200 text-black hover:border-emerald-400 hover:bg-emerald-50/40 cursor-pointer active:scale-[0.98]'
-                                        : isSelected
-                                        ? 'bg-slate-200/80 border-slate-400 text-black font-semibold cursor-not-allowed'
-                                        : 'bg-slate-100/70 border-slate-200/80 text-slate-400 cursor-not-allowed'
-                                    }`}
+                                    onClick={() => handleDeleteSavedQuiz(item.id)}
+                                    className="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 active:scale-95"
                                   >
-                                    <span
-                                      className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center font-bold text-[13px] sm:text-[14px] shrink-0 ${
-                                        isEditingCard
-                                          ? isSelected
-                                            ? 'bg-emerald-500 text-white'
-                                            : 'bg-white border border-emerald-300 text-black'
-                                          : isSelected
-                                          ? 'bg-black text-white'
-                                          : 'bg-slate-200/70 border border-slate-300/70 text-slate-400'
-                                      }`}
-                                    >
-                                      {opt.label}
-                                    </span>
-                                    <span className="flex-1 leading-snug">{opt.text}</span>
-                                    {isSelected && (
-                                      <CheckCircle2
-                                        className={`w-4 h-4 shrink-0 ${
-                                          isEditingCard ? 'text-emerald-600' : 'text-black'
-                                        }`}
-                                      />
-                                    )}
+                                    Ya, Hapus
                                   </button>
-                                );
-                              })}
-                            </div>
-
-                            {/* Fitur On-Demand: Tombol / Kotak Penjelasan Singkat di Bawah Pilihan Terakhir */}
-                            <div className="pt-1 hidden">
-                              {q.explanation ? (
-                                <div className="rounded-xl bg-amber-50/75 border border-amber-200/90 px-3 py-2.5 space-y-1">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="text-[11px] font-extrabold text-amber-900 flex items-center gap-1">
-                                      <span>💡</span>
-                                      <span>Penjelasan Singkat</span>
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleExplainQuestion(q, number)}
-                                      disabled={
-                                        isAiSolving ||
-                                        Boolean(solvingSingleId) ||
-                                        Boolean(explainingQuestionId)
-                                      }
-                                      title="Minta AI analisa ulang penjelasan"
-                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold text-amber-800 bg-white/85 border border-amber-200 hover:bg-amber-100 active:scale-95 transition-all disabled:opacity-50"
-                                    >
-                                      <RotateCcw
-                                        className={`w-3 h-3 shrink-0 ${
-                                          explainingQuestionId === q.id ? 'animate-spin' : ''
-                                        }`}
-                                      />
-                                      <span>
-                                        {explainingQuestionId === q.id ? 'Menganalisa...' : 'Ulangi'}
-                                      </span>
-                                    </button>
-                                  </div>
-                                  <p className="font-mono text-[14px] sm:text-[15px] text-black leading-relaxed">
-                                    {q.explanation}
-                                  </p>
-                                </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    className="px-2.5 py-1.5 rounded-lg bg-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-300 active:scale-95"
+                                  >
+                                    Batal
+                                  </button>
+                                </>
                               ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => handleExplainQuestion(q, number)}
-                                  disabled={
-                                    isAiSolving ||
-                                    Boolean(solvingSingleId) ||
-                                    Boolean(explainingQuestionId)
-                                  }
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50/80 text-amber-900 border border-amber-200/90 hover:bg-amber-100/80 hover:border-amber-300 transition-all active:scale-95 disabled:opacity-55 disabled:cursor-wait"
-                                >
-                                  {explainingQuestionId === q.id ? (
-                                    <>
-                                      <Sparkles className="w-3.5 h-3.5 text-amber-600 animate-spin shrink-0" />
-                                      <span>Menganalisa penjelasan...</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <span>💡</span>
-                                      <span>Penjelasan Singkat</span>
-                                    </>
-                                  )}
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleLoadSavedQuiz(item.id, true)}
+                                    className="px-3 py-1.5 rounded-lg neon-btn-primary text-white text-xs font-bold flex items-center gap-1 active:scale-95"
+                                  >
+                                    <Play className="w-3 h-3" />
+                                    <span>Kerjakan</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleLoadSavedQuiz(item.id, false)}
+                                    title="Buka di Setting"
+                                    className="px-2.5 py-1.5 rounded-lg neon-btn-outline text-xs font-semibold flex items-center gap-1 active:scale-95"
+                                  >
+                                    <Edit3 className="w-3 h-3" />
+                                    <span>Edit</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(item.id)}
+                                    title="Hapus dari HP"
+                                    className="p-1.5 rounded-lg bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100 active:scale-95"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
                               )}
                             </div>
                           </div>
                         );
                       })}
                     </div>
-                  )}
+                  </section>
+                )}
 
-                  {/* Garis penutup bergradasi pelangi (simetris dengan garis atas) */}
-                  <div className="px-1.5 sm:px-2 pt-1">
-                    <div className="w-full odys-divider-line" />
-                  </div>
-                </div>
-              </div>
-
-              {/* Kartu Status Kunci, Bantuan AI Groq, & Tombol Simpan / Mulai */}
-              <div className="neon-card rounded-2xl p-4 sm:p-5 space-y-4">
-                <div className="flex flex-col gap-2">
+                {/* Kartu Unggah Dokumen & Judul Kuis */}
+                <section className="neon-card rounded-2xl p-4 sm:p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base">
-                      <BookOpen className="w-4 h-4 text-cyan-600 shrink-0" />
-                      Status Kuis ({questions.length} Soal)
+                      <FileText className="w-4 h-4 text-cyan-600 shrink-0" />
+                      <span>Unggah Soal PG</span>
                     </h2>
-
-                    {questions.length > 0 && (
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${
-                          hasUnsavedTextChanges || (isQuizReady && needsSaveBeforeStart)
-                            ? 'bg-amber-50 text-amber-800 border-amber-300'
-                            : canStartQuiz
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                            : 'bg-rose-50 text-rose-700 border-rose-300'
-                        }`}
-                      >
-                        <span
-                          className={`w-2 h-2 rounded-full ${
-                            hasUnsavedTextChanges || (isQuizReady && needsSaveBeforeStart)
-                              ? 'bg-amber-500'
-                              : canStartQuiz
-                              ? 'bg-emerald-500'
-                              : 'bg-rose-500'
-                          }`}
-                        />
-                        {hasUnsavedTextChanges
-                          ? 'Tekan Simpan Jawaban Dulu'
-                          : isQuizReady && needsSaveBeforeStart
-                          ? `${saveActionLabel} Dulu`
-                          : canStartQuiz
-                          ? `Kunci: ${keyedCount}/${questions.length} (Siap!)`
-                          : `Kunci: ${keyedCount}/${questions.length} (Belum Lengkap)`}
-                      </span>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const sampleParsed = parseQuizText(SAMPLE_QUIZ_TEXT);
+                        setQuizTitle('Latihan Soal Pengetahuan Umum');
+                        setRawText(SAMPLE_QUIZ_TEXT);
+                        setQuestions(sampleParsed);
+                        setReadingContext('');
+                        setCurrentSavedId(null);
+                        setHasUnsavedTextChanges(false);
+                        setNeedsSaveBeforeStart(false);
+                        setHasKeyUpdate(false);
+                        setShowRawEditor(false);
+                        setEditingQuestionId(null);
+                        showToast('Contoh soal berhasil dimuat!', 'success');
+                      }}
+                      className="text-xs font-bold text-indigo-600 hover:text-cyan-600 underline underline-offset-2"
+                    >
+                      Muat Contoh Soal
+                    </button>
                   </div>
 
-                  <p className="text-xs sm:text-[13px] text-slate-700 font-medium">
-                    {questions.length === 0 ? (
-                      'Unggah dokumen soal di atas terlebih dahulu.'
-                    ) : hasUnsavedTextChanges ? (
-                      'Kamu baru mengedit teks manual. Buka "Edit Teks / Paste Manual" lalu klik tombol "Simpan Jawaban" dulu sebelum menyimpan atau mulai.'
-                    ) : isQuizReady && needsSaveBeforeStart ? (
-                      isAlreadySaved ? (
-                        'Ada perubahan pada kunci jawaban! Klik tombol "Update ke HP" terlebih dahulu agar perubahan tersimpan dan tombol Mulai Kerjakan Soal aktif kembali.'
-                      ) : (
-                        'Kunci jawaban sudah lengkap! Klik tombol "Simpan ke HP" terlebih dahulu agar soal tersimpan dan tombol Mulai Kerjakan Soal aktif.'
-                      )
-                    ) : canStartQuiz ? (
-                      isSavedAndSynced ? (
-                        'Semua kunci jawaban sudah lengkap dan sudah tersimpan di HP! Kamu bisa langsung klik Mulai Kerjakan Soal.'
-                      ) : (
-                        'Semua kunci jawaban sudah lengkap! Simpan ke HP atau langsung kerjakan.'
-                      )
-                    ) : (
-                      'Tombol Simpan & Mulai terkunci sementara sampai semua soal memiliki kunci jawaban.'
+                  {/* Zona Unggah File Word (.docx) & Teks (.txt) */}
+                  <div>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".docx,.txt,.pdf"
+                      onChange={handleFileUpload}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={isParsingFile}
+                      className="w-full neon-upload rounded-2xl p-5 sm:p-6 flex flex-col items-center justify-center text-center gap-3 transition-all active:scale-[0.99] cursor-pointer"
+                    >
+                      {/* Ikon Cyber Upload Neon Dark (Bentuk Bulat Sempurna) */}
+                      <div className="relative w-14 h-14 flex items-center justify-center">
+                        <div className="absolute inset-0 rounded-full neon-dark-radar pointer-events-none" />
+                        <div className="relative w-14 h-14 rounded-full p-[2px] overflow-hidden neon-dark-upload-shell">
+                          <div className="absolute -inset-[50%] neon-dark-upload-border" />
+                          <div className="relative z-10 w-full h-full rounded-full neon-dark-upload-core flex items-center justify-center overflow-hidden">
+                            <div className="absolute inset-0 neon-dark-scan pointer-events-none" />
+                            <Upload className="w-6 h-6 text-cyan-300 neon-cyber-arrow relative z-10" />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <p className="text-sm sm:text-base font-extrabold text-slate-900">
+                          {isParsingFile
+                            ? 'Sedang membaca dokumen soal...'
+                            : 'Klik/Unggah SOAL file Word (.docx / .txt)'}
+                        </p>
+                        <p className="text-xs text-slate-500 max-w-md">
+                          Mendukung file Microsoft Word <strong>.docx</strong> (otomatis membaca gambar &amp; kunci bertanda) dan file teks <strong>.txt</strong>.
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+
+                  {/* Panduan Singkat Konversi PDF ke Word */}
+                  <div className="rounded-xl border-[1.5px] border-blue-200/80 bg-white overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowPdfTips((prev) => !prev)}
+                      className="w-full px-3.5 py-1.5 flex items-center justify-between gap-2 text-left text-xs font-bold text-blue-600 hover:bg-blue-50/60 transition-colors"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <Info className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                        <span>Punya soal dalam bentuk PDF? Lihat cara cepat ubah ke Word (.docx)</span>
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-blue-600 shrink-0 transition-transform duration-200 ${
+                          showPdfTips ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    {showPdfTips && (
+                      <div className="px-3.5 pb-3.5 pt-2 text-xs text-slate-700 space-y-2 border-t border-blue-100 bg-white">
+                        <p className="leading-relaxed">
+                          Agar teks soal dan gambarnya terbaca rapi tanpa berantakan, ubah file PDF kamu menjadi <strong>.docx</strong> terlebih dahulu. Bisa pilih salah 1 tools di bawah ini:
+                        </p>
+                        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
+                          <a
+                            href="https://tools.pdf24.org/en/pdf-to-word"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold hover:bg-indigo-100 active:scale-[0.99] transition-all"
+                          >
+                            <span>PDF24 ke Word</span>
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                          </a>
+                          <a
+                            href="https://smallpdf.com/id/pdf-ke-word"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 font-bold hover:bg-sky-100 active:scale-[0.99] transition-all"
+                          >
+                            <span>Smallpdf ke Word</span>
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                          </a>
+                          <a
+                            href="https://www.ilovepdf.com/pdf_to_word"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-bold hover:bg-rose-100 active:scale-[0.99] transition-all"
+                          >
+                            <span>iLovePDF ke Word</span>
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                          </a>
+                        </div>
+                      </div>
                     )}
-                  </p>
+                  </div>
+                </section>
+
+                {/* Kartu Terpadu: Judul Latihan + Edit Soal & Kunci Jawaban */}
+                <div className="neon-card rounded-2xl px-1.5 py-3.5 sm:px-2.5 sm:py-4 space-y-4">
+                  {/* Bagian Atas: Nama File / Soal (Terkunci / Otomatis dari File, Ukuran Font Sama dengan Label) */}
+                  <div className="space-y-1.5 px-1.5 sm:px-2 pb-3.5 border-b border-indigo-100/90">
+                    <label
+                      htmlFor="quiz-title-input"
+                      className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base"
+                    >
+                      <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                      <span>Nama File / Soal</span>
+                    </label>
+                    <input
+                      id="quiz-title-input"
+                      type="text"
+                      value={quizTitle}
+                      disabled
+                      readOnly
+                      placeholder="Terisi otomatis dari nama file yang diunggah..."
+                      className="w-full px-3.5 py-2 rounded-xl text-sm sm:text-base font-bold bg-slate-50 text-blue-600 placeholder:text-slate-400 placeholder:font-normal border border-indigo-200/80 cursor-not-allowed select-none"
+                    />
+                  </div>
+
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-1.5 sm:px-2">
+                      <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base">
+                        <BookOpen className="w-4 h-4 text-indigo-600 shrink-0" />
+                        <span>
+                          Edit Soal &amp; Kunci Jawaban{' '}
+                          <span className="text-blue-600 font-extrabold">({questions.length} Soal)</span>
+                        </span>
+                      </h2>
+                    </div>
+
+                    <p className="text-xs text-slate-700 leading-relaxed px-1.5 sm:px-2">
+                      Silahkan isi <strong>KUNCI JAWABAN</strong>, Tekan tombol <strong>Ubah kunci</strong> untuk mengoreksi kunci
+                    </p>
+
+                    {/* Garis pemisah bergradasi senada dengan warna header judul */}
+                    <div className="px-1.5 sm:px-2 pt-0.5">
+                      <div className="w-full odys-divider-line" />
+                    </div>
+
+                    {/* Daftar Kartu Soal Berurutan (Utuh Tanpa Filter) */}
+                    {questions.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-6 text-center text-xs text-slate-500">
+                        Belum ada soal yang dimuat. Unggah file <strong>.docx / .txt</strong> di atas atau klik <strong>Muat Contoh Soal</strong>.
+                      </div>
+                    ) : (
+                      <div
+                        ref={cardListScrollRef}
+                        className="relative space-y-2.5 max-h-[34rem] overflow-y-auto pr-0.5"
+                      >
+                        {allQuestionItems.map(({ q, number }) => {
+                          const hasKey = Boolean(q.correctKey);
+                          const isEditingCard = !hasKey || editingQuestionId === q.id;
+                          const hasImages = Array.isArray(q.images) && q.images.length > 0;
+
+                          return (
+                            <div
+                              key={q.id}
+                              ref={(el) => {
+                                if (el) questionCardRefs.current[q.id] = el;
+                                else delete questionCardRefs.current[q.id];
+                              }}
+                              className={`rounded-xl px-2.5 py-3 sm:px-3 sm:py-3.5 border-2 transition-all space-y-2.5 ${
+                                hasKey && isEditingCard
+                                  ? 'bg-white border-emerald-400 ring-2 ring-emerald-200/80 shadow-md'
+                                  : hasKey
+                                  ? 'bg-white border-slate-300/90 shadow-none'
+                                  : 'bg-white border-amber-300 shadow-[0_2px_12px_-4px_rgba(245,158,11,0.28)]'
+                              }`}
+                            >
+                              {/* Baris Atas Kartu: Tombol Ubah Kunci / Jawab AI / Jawab Massal AI */}
+                              <div className="flex items-center justify-end gap-1.5">
+                                {hasKey ? (
+                                  <>
+                                    {isEditingCard && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleClearQuestionKey(q.id)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100 hover:border-rose-300 transition-all active:scale-95"
+                                      >
+                                        <RotateCcw className="w-3 h-3 shrink-0" />
+                                        <span>Hapus kunci</span>
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (isEditingCard) {
+                                          setEditingQuestionId(null);
+                                        } else {
+                                          setEditingQuestionId(q.id);
+                                        }
+                                      }}
+                                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all active:scale-95 ${
+                                        isEditingCard
+                                          ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
+                                          : 'bg-white text-indigo-700 border-indigo-200 hover:border-emerald-400 hover:bg-emerald-50'
+                                      }`}
+                                    >
+                                      {isEditingCard ? (
+                                        <>
+                                          <X className="w-3 h-3 shrink-0" />
+                                          <span>Batal</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Edit3 className="w-3 h-3 shrink-0" />
+                                          <span>Ubah kunci</span>
+                                        </>
+                                      )}
+                                    </button>
+                                  </>
+                                ) : (
+                                  <>
+                                    {hasImages ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleAiSolveSingleQuestion(q, number)}
+                                        disabled={isAiSolving || Boolean(solvingSingleId)}
+                                        title="Minta AI Groq Vision membaca gambar & menjawab soal ini"
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold neon-btn-ai text-white transition-all active:scale-95 disabled:opacity-60 disabled:cursor-wait"
+                                      >
+                                        <Sparkles
+                                          className={`w-3 h-3 shrink-0 ${
+                                            solvingSingleId === q.id ? 'animate-spin' : ''
+                                          }`}
+                                        />
+                                        <span>
+                                          {solvingSingleId === q.id ? 'Menganalisis...' : 'Jawab AI'}
+                                        </span>
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={handleAiFillMissingKeys}
+                                        disabled={isAiSolving || Boolean(solvingSingleId)}
+                                        title="Jawab seluruh soal teks yang belum berkunci sekaligus pakai AI Groq"
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold neon-btn-ai text-white transition-all active:scale-95 disabled:opacity-60 disabled:cursor-wait"
+                                      >
+                                        <Sparkles
+                                          className={`w-3 h-3 shrink-0 ${
+                                            isAiSolving ? 'animate-spin' : ''
+                                          }`}
+                                        />
+                                        <span>
+                                          {isAiSolving ? 'Menganalisis...' : 'Jawab Massal AI'}
+                                        </span>
+                                      </button>
+                                    )}
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border bg-rose-50 text-rose-700 border-rose-200">
+                                      <span>Belum Ada Kunci</span>
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+
+                              {/* Pratinjau Gambar Asli (Jika Soal Mengandung Gambar) */}
+                              {hasImages && (
+                                <div className="space-y-2">
+                                  {q.images.map((src, imgIdx) => (
+                                    <div
+                                      key={imgIdx}
+                                      className="bg-slate-50 p-2 rounded-xl border border-slate-200"
+                                    >
+                                      <img
+                                        src={src}
+                                        alt={`Gambar soal nomor ${number}`}
+                                        className="max-h-52 w-auto max-w-full mx-auto rounded-lg object-contain"
+                                      />
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              {/* Teks Pertanyaan dengan Nomor Soal di Depan (Plus Jakarta Sans, Hitam Pekat, & 15px di HP) */}
+                              <p className="font-quiz text-[15px] sm:text-[16px] font-semibold leading-relaxed whitespace-pre-line text-black">
+                                <span className="font-extrabold mr-1.5">{number}.</span>
+                                {q.text}
+                              </p>
+
+                              {/* Petunjuk singkat saat mode ubah sedang dibuka pada kartu berkunci */}
+                              {hasKey && isEditingCard && (
+                                <div className="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-900">
+                                  Ketuk pilihan jawaban baru di bawah ini (otomatis terupdate di HP), atau tekan <strong>Hapus kunci</strong> jika ingin dijawab oleh AI.
+                                </div>
+                              )}
+
+                              {/* Tombol Pilihan Jawaban (Plus Jakarta Sans, Hitam Pekat 15px saat belum dipilih) */}
+                              <div className="space-y-1.5 pt-0.5">
+                                {q.options.map((opt) => {
+                                  const isSelected = q.correctKey === opt.label;
+                                  return (
+                                    <button
+                                      key={opt.label}
+                                      type="button"
+                                      disabled={!isEditingCard}
+                                      onClick={() => {
+                                        if (isEditingCard) {
+                                          handleManualSelectKey(q.id, opt.label);
+                                        }
+                                      }}
+                                      className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 sm:px-3 sm:py-1.5 rounded-xl text-left font-quiz text-[15px] sm:text-[16px] transition-all border ${
+                                        isEditingCard
+                                          ? isSelected
+                                            ? 'bg-emerald-50 border-emerald-400 text-black font-semibold shadow-sm cursor-pointer active:scale-[0.98]'
+                                            : 'bg-white border-slate-200 text-black hover:border-emerald-400 hover:bg-emerald-50/40 cursor-pointer active:scale-[0.98]'
+                                          : isSelected
+                                          ? 'bg-slate-200/80 border-slate-400 text-black font-semibold cursor-not-allowed'
+                                          : 'bg-slate-100/70 border-slate-200/80 text-slate-400 cursor-not-allowed'
+                                      }`}
+                                    >
+                                      <span
+                                        className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center font-bold text-[13px] sm:text-[14px] shrink-0 ${
+                                          isEditingCard
+                                            ? isSelected
+                                              ? 'bg-emerald-500 text-white'
+                                              : 'bg-white border border-emerald-300 text-black'
+                                            : isSelected
+                                            ? 'bg-black text-white'
+                                            : 'bg-slate-200/70 border border-slate-300/70 text-slate-400'
+                                        }`}
+                                      >
+                                        {opt.label}
+                                      </span>
+                                      <span className="flex-1 leading-snug">{opt.text}</span>
+                                      {isSelected && (
+                                        <CheckCircle2
+                                          className={`w-4 h-4 shrink-0 ${
+                                            isEditingCard ? 'text-emerald-600' : 'text-black'
+                                          }`}
+                                        />
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              {/* Fitur On-Demand: Tombol / Kotak Penjelasan Singkat (Sementara Disembunyikan) */}
+                              <div className="pt-1 hidden">
+                                {q.explanation ? (
+                                  <div className="rounded-xl bg-amber-50/75 border border-amber-200/90 px-3 py-2.5 space-y-1">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-[11px] font-extrabold text-amber-900 flex items-center gap-1">
+                                        <span>💡</span>
+                                        <span>Penjelasan Singkat</span>
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleExplainQuestion(q, number)}
+                                        disabled={
+                                          isAiSolving ||
+                                          Boolean(solvingSingleId) ||
+                                          Boolean(explainingQuestionId)
+                                        }
+                                        title="Minta AI analisa ulang penjelasan"
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold text-amber-800 bg-white/85 border border-amber-200 hover:bg-amber-100 active:scale-95 transition-all disabled:opacity-50"
+                                      >
+                                        <RotateCcw
+                                          className={`w-3 h-3 shrink-0 ${
+                                            explainingQuestionId === q.id ? 'animate-spin' : ''
+                                          }`}
+                                        />
+                                        <span>
+                                          {explainingQuestionId === q.id ? 'Menganalisa...' : 'Ulangi'}
+                                        </span>
+                                      </button>
+                                    </div>
+                                    <p className="font-mono text-[14px] sm:text-[15px] text-black leading-relaxed">
+                                      {q.explanation}
+                                    </p>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleExplainQuestion(q, number)}
+                                    disabled={
+                                      isAiSolving ||
+                                      Boolean(solvingSingleId) ||
+                                      Boolean(explainingQuestionId)
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50/80 text-amber-900 border border-amber-200/90 hover:bg-amber-100/80 hover:border-amber-300 transition-all active:scale-95 disabled:opacity-55 disabled:cursor-wait"
+                                  >
+                                    {explainingQuestionId === q.id ? (
+                                      <>
+                                        <Sparkles className="w-3.5 h-3.5 text-amber-600 animate-spin shrink-0" />
+                                        <span>Menganalisa penjelasan...</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span>💡</span>
+                                        <span>Penjelasan Singkat</span>
+                                      </>
+                                    )}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Garis penutup bergradasi pelangi (simetris dengan garis atas) */}
+                    <div className="px-1.5 sm:px-2 pt-1">
+                      <div className="w-full odys-divider-line" />
+                    </div>
+                  </div>
                 </div>
 
-                {/* Kotak Fokus Utama Bantuan AI Groq (1 Klik untuk Soal Teks, Soal Bergambar Diisi Manual) */}
-                {missingKeyCount > 0 && (
-                  <div className="p-4 rounded-xl bg-gradient-to-r from-amber-50 via-orange-50 to-pink-50 border-2 border-amber-300/90 shadow-[0_4px_16px_-4px_rgba(245,158,11,0.28)] space-y-3">
-                    <div className="flex items-start gap-2.5 text-amber-950 text-xs leading-relaxed">
-                      <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
-                      <span>
-                        Masih ada <strong>{missingKeyCount} soal</strong> belum punya kunci jawaban.
-                        Klik tombol di bawah untuk melengkapi soal teks otomatis pakai{' '}
-                        <strong>
-                          <AiGroqLabel />
-                        </strong>{' '}
-                        (soal bergambar dilewati untuk diisi manual), atau ketuk langsung pilihan jawabannya pada kartu soal di atas.
+                {/* Kartu Status Kunci, Bantuan AI Groq, & Indikator Auto-Save / Mulai */}
+                <div className="neon-card rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base">
+                        <BookOpen className="w-4 h-4 text-cyan-600 shrink-0" />
+                        Status Kuis ({questions.length} Soal)
+                      </h2>
+
+                      {questions.length > 0 && (
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${
+                            hasUnsavedTextChanges
+                              ? 'bg-amber-50 text-amber-800 border-amber-300'
+                              : canStartQuiz
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                              : 'bg-rose-50 text-rose-700 border-rose-300'
+                          }`}
+                        >
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              hasUnsavedTextChanges
+                                ? 'bg-amber-500'
+                                : canStartQuiz
+                                ? 'bg-emerald-500'
+                                : 'bg-rose-500'
+                            }`}
+                          />
+                          {hasUnsavedTextChanges
+                            ? 'Tekan Simpan Jawaban Dulu'
+                            : canStartQuiz
+                            ? `Kunci: ${keyedCount}/${questions.length} (Siap!)`
+                            : `Kunci: ${keyedCount}/${questions.length} (Belum Lengkap)`}
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-xs sm:text-[13px] text-slate-700 font-medium">
+                      {questions.length === 0 ? (
+                        'Unggah dokumen soal di atas terlebih dahulu.'
+                      ) : hasUnsavedTextChanges ? (
+                        'Kamu baru mengedit teks manual. Simpan perubahan teks terlebih dahulu.'
+                      ) : canStartQuiz ? (
+                        isSavingQuiz ? (
+                          'Sedang menyimpan perubahan secara otomatis ke memori HP...'
+                        ) : (
+                          'Semua kunci jawaban sudah lengkap dan otomatis tersimpan di HP! Kamu bisa langsung klik Mulai Kerjakan Soal.'
+                        )
+                      ) : (
+                        `Masih ada ${missingKeyCount} soal belum terisi kunci jawabannya. Begitu semua terisi, soal akan otomatis tersimpan ke HP.`
+                      )}
+                    </p>
+                  </div>
+
+                  {/* Kotak Fokus Utama Bantuan AI Groq (Tetap Dipertahankan) */}
+                  {missingKeyCount > 0 && (
+                    <div className="p-4 rounded-xl bg-gradient-to-r from-amber-50 via-orange-50 to-pink-50 border-2 border-amber-300/90 shadow-[0_4px_16px_-4px_rgba(245,158,11,0.28)] space-y-3">
+                      <div className="flex items-start gap-2.5 text-amber-950 text-xs leading-relaxed">
+                        <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+                        <span>
+                          Masih ada <strong>{missingKeyCount} soal</strong> belum punya kunci jawaban.
+                          Klik tombol di bawah untuk melengkapi soal teks otomatis pakai{' '}
+                          <strong>
+                            <AiGroqLabel />
+                          </strong>{' '}
+                          (soal bergambar dilewati untuk diisi manual atau klik <strong>Jawab AI</strong> di kartu soalnya), atau ketuk langsung pilihan jawabannya pada kartu soal di atas.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleAiFillMissingKeys}
+                        disabled={isAiSolving}
+                        className="w-full py-3 rounded-xl neon-btn-ai text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-65 disabled:cursor-wait"
+                      >
+                        <Sparkles className={`w-4 h-4 shrink-0 ${isAiSolving ? 'animate-spin' : ''}`} />
+                        <span>
+                          {isAiSolving ? (
+                            aiProgressText || (
+                              <>
+                                <AiGroqLabel /> Sedang Menganalisis...
+                              </>
+                            )
+                          ) : (
+                            <>
+                              Bantu Jawab pakai <AiGroqLabel /> ({missingKeyCount} Soal Kosong)
+                            </>
+                          )}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Baris Indikator Status Simpan Otomatis & Tombol Mulai Kerjakan Soal */}
+                  <div className="grid grid-cols-2 sm:flex sm:justify-end items-stretch gap-2 w-full">
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      title={
+                        isSavedAndSynced
+                          ? 'Semua soal & kunci jawaban sudah tersimpan otomatis di HP'
+                          : missingKeyCount > 0
+                          ? `Masih ada ${missingKeyCount} soal yang belum memiliki kunci jawaban`
+                          : 'Status penyimpanan otomatis ke memori HP'
+                      }
+                      className={`w-full sm:w-auto self-stretch justify-center px-3 sm:px-3.5 py-4 rounded-xl text-sm font-semibold flex items-center gap-1.5 transition-all select-none ${
+                        isSavedAndSynced
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-300'
+                          : isSavingQuiz
+                          ? 'bg-cyan-50 text-cyan-700 border border-cyan-200'
+                          : 'bg-slate-200 text-slate-600 border border-slate-300'
+                      }`}
+                    >
+                      {isSavedAndSynced ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                      ) : isSavingQuiz ? (
+                        <Save className="w-3.5 h-3.5 shrink-0 animate-pulse" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span className="leading-tight text-center">
+                        {questions.length === 0
+                          ? 'Belum ada soal'
+                          : missingKeyCount > 0
+                          ? `${missingKeyCount} soal belum terisi`
+                          : isSavingQuiz
+                          ? 'Menyimpan...'
+                          : 'Tersimpan di HP'}
                       </span>
                     </div>
                     <button
                       type="button"
-                      onClick={handleAiFillMissingKeys}
-                      disabled={isAiSolving}
-                      className="w-full py-3 rounded-xl neon-btn-ai text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-65 disabled:cursor-wait"
+                      onClick={handleStartStudentPreview}
+                      disabled={!canStartQuiz}
+                      title={
+                        !canStartQuiz
+                          ? 'Lengkapi kunci jawaban terlebih dahulu'
+                          : 'Mulai kerjakan soal'
+                      }
+                      className={`w-full sm:w-auto self-stretch justify-center px-3 sm:px-4 py-4 rounded-xl text-sm font-semibold flex items-center gap-1.5 transition-all ${
+                        canStartQuiz
+                          ? `text-white active:scale-95 ${theme.primary}`
+                          : 'bg-slate-200 text-slate-500 border border-slate-300 cursor-not-allowed'
+                      }`}
                     >
-                      <Sparkles className={`w-4 h-4 shrink-0 ${isAiSolving ? 'animate-spin' : ''}`} />
-                      <span>
-                        {isAiSolving ? (
-                          aiProgressText || (
-                            <>
-                              <AiGroqLabel /> Sedang Menganalisis...
-                            </>
-                          )
-                        ) : (
-                          <>
-                            Bantu Jawab pakai <AiGroqLabel /> ({missingKeyCount} Soal Kosong)
-                          </>
-                        )}
+                      {!canStartQuiz && <Lock className="w-3.5 h-3.5 shrink-0" />}
+                      <span className="leading-tight text-center">
+                        {canStartQuiz ? 'Mulai Kerjakan Soal' : 'Mulai Terkunci'}
                       </span>
+                      {canStartQuiz && <ArrowRight className="w-3.5 h-3.5 shrink-0" />}
                     </button>
                   </div>
-                )}
-
-                {/* Baris Tombol Simpan ke HP & Mulai Kerjakan Soal (Tinggi Selalu Sama Rata) */}
-                <div className="grid grid-cols-2 sm:flex sm:justify-end items-stretch gap-2 w-full">
-                  <button
-                    type="button"
-                    onClick={handleSaveCurrentQuiz}
-                    disabled={!canSaveOrUpdate}
-                    title={
-                      isSavedAndSynced
-                        ? 'Data soal dan kunci jawaban sudah tersimpan & terupdate di HP'
-                        : !isQuizReady
-                        ? 'Lengkapi kunci jawaban terlebih dahulu'
-                        : isAlreadySaved
-                        ? 'Perbarui perubahan kunci ke memori HP'
-                        : 'Simpan kuis ke memori HP'
-                    }
-                    className={`w-full sm:w-auto self-stretch justify-center px-3 sm:px-3.5 py-4 rounded-xl text-sm font-semibold flex items-center gap-1.5 transition-all ${
-                      canSaveOrUpdate
-                        ? needsSaveBeforeStart
-                          ? `text-white active:scale-95 ${theme.primary}`
-                          : 'neon-btn-outline active:scale-95'
-                        : isSavedAndSynced
-                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-not-allowed'
-                        : 'bg-slate-200 text-slate-500 border border-slate-300 cursor-not-allowed'
-                    }`}
-                  >
-                    {!isQuizReady ? (
-                      <Lock className="w-3.5 h-3.5 shrink-0" />
-                    ) : isSavedAndSynced ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    ) : (
-                      <Save className="w-3.5 h-3.5 shrink-0" />
-                    )}
-                    <span className="leading-tight text-center">
-                      {isSavingQuiz
-                        ? 'Menyimpan...'
-                        : isSavedAndSynced
-                        ? 'Tersimpan di HP'
-                        : saveActionLabel}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleStartStudentPreview}
-                    disabled={!canStartQuiz}
-                    title={
-                      isQuizReady && needsSaveBeforeStart
-                        ? `Klik ${saveActionLabel} dulu agar tombol Mulai Kerjakan Soal aktif`
-                        : !canStartQuiz
-                        ? 'Lengkapi kunci jawaban terlebih dahulu'
-                        : 'Mulai kerjakan soal'
-                    }
-                    className={`w-full sm:w-auto self-stretch justify-center px-3 sm:px-4 py-4 rounded-xl text-sm font-semibold flex items-center gap-1.5 transition-all ${
-                      canStartQuiz
-                        ? `text-white active:scale-95 ${theme.primary}`
-                        : 'bg-slate-200 text-slate-500 border border-slate-300 cursor-not-allowed'
-                    }`}
-                  >
-                    {!canStartQuiz && <Lock className="w-3.5 h-3.5 shrink-0" />}
-                    <span className="leading-tight text-center">
-                      {canStartQuiz
-                        ? 'Mulai Kerjakan Soal'
-                        : isQuizReady && needsSaveBeforeStart
-                        ? 'Mulai Kerjakan Soal'
-                        : 'Mulai Terkunci'}
-                    </span>
-                    {canStartQuiz && <ArrowRight className="w-3.5 h-3.5 shrink-0" />}
-                  </button>
                 </div>
-              </div>
               </main>
             </>
           )}
@@ -4042,7 +3836,8 @@ D. Speedometer`;
                           </p>
                         </div>
 
-                        <div className="space-y-3">
+                        {/* Kotak Pilihan Jawaban Lebih Ramping (~25%) namun Tetap Fleksibel untuk Teks Panjang */}
+                        <div className="space-y-2.5">
                           {questions[currentIndex]?.options.map((opt) => {
                             const qId = questions[currentIndex].id;
                             const isSelected = userAnswers[qId] === opt.label;
@@ -4051,14 +3846,14 @@ D. Speedometer`;
                                 key={opt.label}
                                 type="button"
                                 onClick={() => handleSelectAnswer(qId, opt.label)}
-                                className={`w-full flex items-center gap-3.5 p-3.5 sm:p-4 rounded-2xl text-left font-quiz transition-all active:scale-[0.98] ${
+                                className={`w-full flex items-center gap-3 px-3.5 py-2.5 sm:px-4 sm:py-2.5 rounded-xl text-left font-quiz transition-all active:scale-[0.98] ${
                                   isSelected
                                     ? 'neon-dark-option-active'
                                     : 'neon-dark-option-idle text-slate-200'
                                 }`}
                               >
                                 <span
-                                  className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 transition-all ${
+                                  className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center font-bold text-xs sm:text-sm shrink-0 transition-all ${
                                     isSelected
                                       ? 'neon-btn-primary text-white'
                                       : 'bg-slate-800/90 text-cyan-300 border border-cyan-500/35'
@@ -4074,13 +3869,13 @@ D. Speedometer`;
                                   {opt.text}
                                 </span>
                                 <div
-                                  className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                                  className={`w-4 h-4 sm:w-5 sm:h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
                                     isSelected
                                       ? 'border-cyan-400 bg-gradient-to-br from-cyan-400 to-indigo-500 text-slate-950 shadow-[0_0_10px_rgba(34,211,238,0.65)]'
                                       : 'border-slate-600'
                                   }`}
                                 >
-                                  {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                                  {isSelected && <Check className="w-2.5 h-2.5 sm:w-3 sm:h-3 stroke-[3]" />}
                                 </div>
                               </button>
                             );
