@@ -1847,11 +1847,12 @@ D. Speedometer`;
               questionCount: item.questionCount || item.questions?.length || 0,
               imageCount: item.imageCount || 0,
               missingKeyCount: item.missingKeyCount || 0,
+              createdAt: item.createdAt || item.updatedAt || Date.now(),
               updatedAt: item.updatedAt || Date.now()
             });
             cursor.continue();
           } else {
-            results.sort((a, b) => b.updatedAt - a.updatedAt);
+            results.sort((a, b) => b.createdAt - a.createdAt);
             resolve(results);
           }
         };
@@ -1956,6 +1957,7 @@ D. Speedometer`;
       const [currentSavedId, setCurrentSavedId] = useState(null);
       const [isSavingQuiz, setIsSavingQuiz] = useState(false);
       const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+      const [duplicateUploadPrompt, setDuplicateUploadPrompt] = useState(null);
 
       // State Bantuan AI Groq & Toast
       const [isAiSolving, setIsAiSolving] = useState(false);
@@ -2058,8 +2060,59 @@ D. Speedometer`;
       }, [currentIndex, activeMode, isFinished, questions.length]);
 
       // ======================================================================
-      // HANDLER MODE SETTING (EDIT MANUAL, PILIH KUNCI, UNGGAH, AUTO-SAVE, AI)
+      // HANDLER MODE SETTING (EDIT MANUAL, PILIH KUNCI, UNGGAH, SIMPAN, AI)
       // ======================================================================
+      const handleConvertText = () => {
+        try {
+          const parsed = parseQuizText(rawText, { isFromUpload: false });
+          if (parsed.length === 0) {
+            showToast(
+              'Format soal belum terbaca. Pastikan ada nomor soal (1., 2.) dan pilihan (A., B., C., D.).',
+              'error'
+            );
+            return;
+          }
+
+          // Pertahankan gambar & sumber kunci lama berdasarkan urutan nomor soal
+          const mergedWithImages = parsed.map((newQ, idx) => {
+            const oldQ = questions[idx];
+            const preservedImages = oldQ?.images || [];
+            let keySource = newQ.keySource;
+            let keySourceDetail = newQ.keySourceDetail;
+
+            if (newQ.correctKey) {
+              if (oldQ && oldQ.correctKey === newQ.correctKey && oldQ.keySource) {
+                keySource = oldQ.keySource;
+                keySourceDetail = oldQ.keySourceDetail;
+              } else {
+                keySource = 'manual';
+                keySourceDetail = 'Tanda Bintang (*) Manual';
+              }
+            }
+
+            return {
+              ...newQ,
+              images: preservedImages,
+              keySource,
+              keySourceDetail,
+              explanation: oldQ?.explanation || ''
+            };
+          });
+
+          setQuestions(mergedWithImages);
+          setHasUnsavedTextChanges(false);
+          setNeedsSaveBeforeStart(true);
+          setHasKeyUpdate(true);
+          setEditingQuestionId(null);
+          showToast(
+            `Jawaban berhasil disimpan! (${mergedWithImages.length} soal diperbarui)`,
+            'success'
+          );
+        } catch (err) {
+          showToast('Terjadi kesalahan saat memproses teks soal.', 'error');
+        }
+      };
+
       const handleManualSelectKey = (questionId, optionLabel) => {
         const updatedQuestions = questions.map((q) => {
           if (q.id !== questionId) return q;
@@ -2096,9 +2149,7 @@ D. Speedometer`;
         setEditingQuestionId(null);
       };
 
-      const handleFileUpload = async (event) => {
-        const inputEl = event.target;
-        const file = inputEl?.files?.[0];
+      const processUploadedFile = async (file) => {
         if (!file) return;
 
         const fileName = file.name.toLowerCase();
@@ -2202,11 +2253,69 @@ D. Speedometer`;
           }
           setIsParsingFile(false);
           setParsingFileName('');
-          if (inputEl) inputEl.value = '';
           if (pendingToast) {
             showToast(pendingToast.message, pendingToast.type);
           }
         }
+      };
+
+      const handleFileUpload = async (event) => {
+        const inputEl = event.target;
+        const file = inputEl?.files?.[0];
+        if (inputEl) inputEl.value = '';
+        if (!file) return;
+
+        const fileName = file.name.toLowerCase();
+        const cleanTitle =
+          file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Latihan Soal';
+
+        // Cek apakah nama file sudah ada di Bank Soal HP (khusus .docx & .txt)
+        if (fileName.endsWith('.docx') || fileName.endsWith('.txt')) {
+          try {
+            const latestList = await getSavedQuizzesList().catch(() => savedQuizzes);
+            const duplicateItem = latestList.find(
+              (item) => (item.title || '').trim().toLowerCase() === cleanTitle.toLowerCase()
+            );
+            if (duplicateItem) {
+              setDuplicateUploadPrompt({
+                file,
+                cleanTitle,
+                existingQuiz: duplicateItem
+              });
+              return;
+            }
+          } catch (err) {
+            // Lanjut proses upload jika pengecekan database gagal
+          }
+        }
+
+        await processUploadedFile(file);
+      };
+
+      // Pilihan 1 saat file duplikat: batal upload baru & langsung buka soal dari Bank Soal
+      const handleUseExistingBankQuiz = async () => {
+        if (!duplicateUploadPrompt) return;
+        const { existingQuiz } = duplicateUploadPrompt;
+        setDuplicateUploadPrompt(null);
+        await handleLoadSavedQuiz(existingQuiz.id, false);
+      };
+
+      // Pilihan 2 saat file duplikat: hapus soal lama di Bank Soal & proses file baru
+      const handleReplaceWithNewUpload = async () => {
+        if (!duplicateUploadPrompt) return;
+        const { file, existingQuiz } = duplicateUploadPrompt;
+        setDuplicateUploadPrompt(null);
+        try {
+          await deleteQuizFromDB(existingQuiz.id);
+          if (currentSavedId === existingQuiz.id) {
+            setCurrentSavedId(null);
+          }
+          await refreshSavedQuizzes();
+        } catch (err) {
+          showToast('Gagal menghapus soal lama di Bank Soal.', 'error');
+          return;
+        }
+        await processUploadedFile(file);
       };
 
       const handleAiFillMissingKeys = async () => {
@@ -2564,9 +2673,11 @@ D. Speedometer`;
 
         setIsSavingQuiz(true);
         try {
-          const latestList = await getSavedQuizzesList().catch(() => savedQuizzes);
+          const existingRecord = currentSavedId
+            ? await getSavedQuizById(currentSavedId).catch(() => null)
+            : null;
           const id = currentSavedId || `quiz-${Date.now()}`;
-          const finalTitle = getUniqueQuizTitle(quizTitle, latestList, currentSavedId);
+          const finalTitle = (quizTitle || 'Latihan Soal Tanpa Judul').trim();
           const record = {
             id,
             title: finalTitle,
@@ -2575,6 +2686,7 @@ D. Speedometer`;
             questionCount: questions.length,
             imageCount: imageQuestionCount,
             missingKeyCount,
+            createdAt: existingRecord?.createdAt || existingRecord?.updatedAt || Date.now(),
             updatedAt: Date.now()
           };
           await saveQuizToDB(record);
@@ -2812,6 +2924,73 @@ D. Speedometer`;
                     {/* Progress Bar Neon Bergerak */}
                     <div className="w-full h-2 rounded-full bg-slate-800/90 border border-slate-700/70 overflow-hidden">
                       <div className="h-full rounded-full neon-progress-glow neon-loading-bar" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* MODAL KONFIRMASI FILE DUPLIKAT DI BANK SOAL */}
+          {duplicateUploadPrompt && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center p-5 bg-slate-950/70 backdrop-blur-md"
+              onClick={() => setDuplicateUploadPrompt(null)}
+            >
+              <div
+                className="relative max-w-sm w-full neon-toast-pop"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex justify-center -mb-7 relative z-20">
+                  <div className="w-14 h-14 rounded-full p-[2.5px] neon-orb-float shadow-[0_0_24px_rgba(245,158,11,0.45)] neon-holo-border-error">
+                    <div className="w-full h-full rounded-full bg-slate-950 flex items-center justify-center">
+                      <AlertCircle className="w-7 h-7 text-amber-400" />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="relative rounded-3xl p-[2px] overflow-hidden shadow-[0_18px_50px_-10px_rgba(245,158,11,0.4)]">
+                  <div className="absolute -inset-[60%] neon-holo-spin neon-holo-border-error" />
+                  <div className="relative z-10 rounded-[22px] bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 px-6 pt-10 pb-6 text-center space-y-4">
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-widest border bg-slate-900/90 border-amber-500/40 text-amber-300">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                      <span>FILE SUDAH ADA</span>
+                    </div>
+
+                    <h3 className="text-lg font-black tracking-tight text-amber-300">
+                      Soal Sudah Ada di Bank Soal!
+                    </h3>
+
+                    <p className="text-sm text-slate-200 leading-relaxed font-medium">
+                      File <strong className="text-cyan-300">"{duplicateUploadPrompt.existingQuiz.title}"</strong> sudah tersimpan di Bank Soal HP. Mau gunakan yang di Bank Soal atau Buat Baru (yang lama di Bank Soal akan dihapus)?
+                    </p>
+
+                    <div className="space-y-2.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleUseExistingBankQuiz}
+                        className="w-full py-3 px-4 rounded-2xl text-white font-extrabold text-xs sm:text-sm tracking-wide flex items-center justify-center gap-2 transition-transform active:scale-95 neon-glitter-btn bg-gradient-to-r from-cyan-500 via-indigo-500 to-fuchsia-500"
+                      >
+                        <HardDrive className="w-4 h-4 shrink-0" />
+                        <span>Gunakan yang di Bank Soal</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleReplaceWithNewUpload}
+                        className="w-full py-3 px-4 rounded-2xl text-white font-extrabold text-xs sm:text-sm tracking-wide flex items-center justify-center gap-2 transition-transform active:scale-95 bg-gradient-to-r from-rose-500 via-pink-500 to-amber-500"
+                      >
+                        <Trash2 className="w-4 h-4 shrink-0" />
+                        <span>Buat Baru (Hapus yang Lama)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setDuplicateUploadPrompt(null)}
+                        className="w-full py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-800 text-slate-300 text-xs font-bold border border-slate-700 transition-colors"
+                      >
+                        Batal
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -3328,7 +3507,7 @@ D. Speedometer`;
                                           }`}
                                         />
                                         <span>
-                                          {isAiSolving ? 'Menganalisis...' : 'Jawab Massal AI'}
+                                          {isAiSolving ? 'Menganalisis...' : 'Bantu jawab'}
                                         </span>
                                       </button>
                                     )}
@@ -3523,8 +3702,8 @@ D. Speedometer`;
                           {hasUnsavedTextChanges
                             ? 'Tekan Simpan Jawaban Dulu'
                             : canStartQuiz
-                            ? `Kunci: ${keyedCount}/${questions.length} (Siap!)`
-                            : `Kunci: ${keyedCount}/${questions.length} (Belum Lengkap)`}
+                            ? `Kunci: ${keyedCount} / Soal : ${questions.length} -->> (Siap!)`
+                            : `Kunci: ${keyedCount} / Soal : ${questions.length} -->> (Belum Lengkap)`}
                         </span>
                       )}
                     </div>
@@ -3546,41 +3725,20 @@ D. Speedometer`;
                     </p>
                   </div>
 
-                  {/* Kotak Fokus Utama Bantuan AI Groq (Tetap Dipertahankan) */}
+                  {/* Kotak Informasi Bantuan AI Groq (Tanpa Tombol Bawah agar Tidak Dobel) */}
                   {missingKeyCount > 0 && (
-                    <div className="p-4 rounded-xl bg-gradient-to-r from-amber-50 via-orange-50 to-pink-50 border-2 border-amber-300/90 shadow-[0_4px_16px_-4px_rgba(245,158,11,0.28)] space-y-3">
+                    <div className="p-4 rounded-xl bg-gradient-to-r from-amber-50 via-orange-50 to-pink-50 border-2 border-amber-300/90 shadow-[0_4px_16px_-4px_rgba(245,158,11,0.28)]">
                       <div className="flex items-start gap-2.5 text-amber-950 text-xs leading-relaxed">
                         <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
                         <span>
                           Masih ada <strong>{missingKeyCount} soal</strong> belum punya kunci jawaban.
-                          Klik tombol di bawah untuk melengkapi soal teks otomatis pakai{' '}
+                          Klik <strong>Bantu jawab</strong> di salah satu kartu soal teks untuk melengkapi otomatis pakai{' '}
                           <strong>
                             <AiGroqLabel />
                           </strong>{' '}
-                          (soal bergambar dilewati untuk diisi manual atau klik <strong>Jawab AI</strong> di kartu soalnya), atau ketuk langsung pilihan jawabannya pada kartu soal di atas.
+                          (soal bergambar diisi manual atau klik <strong>Jawab AI</strong> di kartu soalnya), atau ketuk langsung pilihan jawabannya pada kartu soal di atas.
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={handleAiFillMissingKeys}
-                        disabled={isAiSolving}
-                        className="w-full py-3 rounded-xl neon-btn-ai text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-65 disabled:cursor-wait"
-                      >
-                        <Sparkles className={`w-4 h-4 shrink-0 ${isAiSolving ? 'animate-spin' : ''}`} />
-                        <span>
-                          {isAiSolving ? (
-                            aiProgressText || (
-                              <>
-                                <AiGroqLabel /> Sedang Menganalisis...
-                              </>
-                            )
-                          ) : (
-                            <>
-                              Bantu Jawab pakai <AiGroqLabel /> ({missingKeyCount} Soal Kosong)
-                            </>
-                          )}
-                        </span>
-                      </button>
                     </div>
                   )}
 
