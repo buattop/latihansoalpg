@@ -3294,6 +3294,108 @@ D. Speedometer`;
               </header>
 
               <main className="max-w-3xl mx-auto px-2 sm:px-4 py-4 sm:py-6 space-y-5 pb-12">
+                {/* Kartu Unggah Dokumen (Paling Atas & Tinggi Lebih Ramping ~35-40%) */}
+                <section className="neon-card rounded-2xl p-3 sm:p-3.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base">
+                      <FileText className="w-4 h-4 text-cyan-600 shrink-0" />
+                      <span>Unggah Soal PG</span>
+                    </h2>
+                  </div>
+
+                  {/* Zona Unggah File Word (.docx) & Teks (.txt) */}
+                  <div>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".docx,.txt,.pdf"
+                      onChange={handleFileUpload}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={isParsingFile}
+                      className="w-full neon-upload rounded-xl py-2 px-3 sm:py-2.5 sm:px-4 flex flex-col items-center justify-center text-center gap-1.5 transition-all active:scale-[0.99] cursor-pointer"
+                    >
+                      {/* Ikon Cyber Upload Neon Dark (Lebih Ringkas) */}
+                      <div className="relative w-10 h-10 flex items-center justify-center">
+                        <div className="absolute inset-0 rounded-full neon-dark-radar pointer-events-none" />
+                        <div className="relative w-10 h-10 rounded-full p-[2px] overflow-hidden neon-dark-upload-shell">
+                          <div className="absolute -inset-[50%] neon-dark-upload-border" />
+                          <div className="relative z-10 w-full h-full rounded-full neon-dark-upload-core flex items-center justify-center overflow-hidden">
+                            <div className="absolute inset-0 neon-dark-scan pointer-events-none" />
+                            <Upload className="w-4 h-4 text-cyan-300 neon-cyber-arrow relative z-10" />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div>
+                        <p className="text-xs sm:text-sm font-extrabold text-slate-900 leading-tight">
+                          {isParsingFile
+                            ? 'Sedang membaca dokumen soal...'
+                            : 'Unggah SOAL format Word (.docx / .txt)'}
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+
+                  {/* Panduan Singkat Konversi PDF ke Word */}
+                  <div className="rounded-xl border-[1.5px] border-blue-200/80 bg-white overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowPdfTips((prev) => !prev)}
+                      className="w-full px-3 py-1 flex items-center justify-between gap-2 text-left text-xs font-bold text-blue-600 hover:bg-blue-50/60 transition-colors"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <Info className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                        <span>Soal PDF? Cara ubah ke Word (.docx)</span>
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-blue-600 shrink-0 transition-transform duration-200 ${
+                          showPdfTips ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    {showPdfTips && (
+                      <div className="px-3.5 pb-3.5 pt-2 text-xs text-slate-700 space-y-2 border-t border-blue-100 bg-white">
+                        <p className="leading-relaxed">
+                          Agar teks soal dan gambarnya terbaca rapi tanpa berantakan, ubah file PDF kamu menjadi <strong>.docx</strong> terlebih dahulu. Bisa pilih salah 1 tools di bawah ini:
+                        </p>
+                        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
+                          <a
+                            href="https://tools.pdf24.org/en/pdf-to-word"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold hover:bg-indigo-100 active:scale-[0.99] transition-all"
+                          >
+                            <span>PDF24 ke Word</span>
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                          </a>
+                          <a
+                            href="https://smallpdf.com/id/pdf-ke-word"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 font-bold hover:bg-sky-100 active:scale-[0.99] transition-all"
+                          >
+                            <span>Smallpdf ke Word</span>
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                          </a>
+                          <a
+                            href="https://www.ilovepdf.com/pdf_to_word"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-bold hover:bg-rose-100 active:scale-[0.99] transition-all"
+                          >
+                            <span>iLovePDF ke Word</span>
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                          </a>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </section>
+
                 {/* Kartu Bank Soal Tersimpan di HP (IndexedDB) — Model Daftar Kapsul Neon Memanjang */}
                 {savedQuizzes.length > 0 && (
                   <section className="neon-card rounded-2xl p-4 sm:p-5 space-y-3">
@@ -3347,108 +3449,6 @@ D. Speedometer`;
                     </div>
                   </section>
                 )}
-
-                {/* Kartu Unggah Dokumen & Judul Kuis */}
-                <section className="neon-card rounded-2xl p-4 sm:p-5 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base">
-                      <FileText className="w-4 h-4 text-cyan-600 shrink-0" />
-                      <span>Unggah Soal PG</span>
-                    </h2>
-                  </div>
-
-                  {/* Zona Unggah File Word (.docx) & Teks (.txt) */}
-                  <div>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept=".docx,.txt,.pdf"
-                      onChange={handleFileUpload}
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={isParsingFile}
-                      className="w-full neon-upload rounded-2xl p-5 sm:p-6 flex flex-col items-center justify-center text-center gap-3 transition-all active:scale-[0.99] cursor-pointer"
-                    >
-                      {/* Ikon Cyber Upload Neon Dark (Bentuk Bulat Sempurna) */}
-                      <div className="relative w-14 h-14 flex items-center justify-center">
-                        <div className="absolute inset-0 rounded-full neon-dark-radar pointer-events-none" />
-                        <div className="relative w-14 h-14 rounded-full p-[2px] overflow-hidden neon-dark-upload-shell">
-                          <div className="absolute -inset-[50%] neon-dark-upload-border" />
-                          <div className="relative z-10 w-full h-full rounded-full neon-dark-upload-core flex items-center justify-center overflow-hidden">
-                            <div className="absolute inset-0 neon-dark-scan pointer-events-none" />
-                            <Upload className="w-6 h-6 text-cyan-300 neon-cyber-arrow relative z-10" />
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="space-y-1">
-                        <p className="text-sm sm:text-base font-extrabold text-slate-900">
-                          {isParsingFile
-                            ? 'Sedang membaca dokumen soal...'
-                            : 'Unggah SOAL format Word (.docx / .txt)'}
-                        </p>
-                      </div>
-                    </button>
-                  </div>
-
-                  {/* Panduan Singkat Konversi PDF ke Word */}
-                  <div className="rounded-xl border-[1.5px] border-blue-200/80 bg-white overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => setShowPdfTips((prev) => !prev)}
-                      className="w-full px-3.5 py-1.5 flex items-center justify-between gap-2 text-left text-xs font-bold text-blue-600 hover:bg-blue-50/60 transition-colors"
-                    >
-                      <span className="flex items-center gap-1.5">
-                        <Info className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                        <span>Soal PDF? Cara ubah ke Word (.docx)</span>
-                      </span>
-                      <ChevronDown
-                        className={`w-4 h-4 text-blue-600 shrink-0 transition-transform duration-200 ${
-                          showPdfTips ? 'rotate-180' : ''
-                        }`}
-                      />
-                    </button>
-                    {showPdfTips && (
-                      <div className="px-3.5 pb-3.5 pt-2 text-xs text-slate-700 space-y-2 border-t border-blue-100 bg-white">
-                        <p className="leading-relaxed">
-                          Agar teks soal dan gambarnya terbaca rapi tanpa berantakan, ubah file PDF kamu menjadi <strong>.docx</strong> terlebih dahulu. Bisa pilih salah 1 tools di bawah ini:
-                        </p>
-                        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
-                          <a
-                            href="https://tools.pdf24.org/en/pdf-to-word"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold hover:bg-indigo-100 active:scale-[0.99] transition-all"
-                          >
-                            <span>PDF24 ke Word</span>
-                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                          </a>
-                          <a
-                            href="https://smallpdf.com/id/pdf-ke-word"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 font-bold hover:bg-sky-100 active:scale-[0.99] transition-all"
-                          >
-                            <span>Smallpdf ke Word</span>
-                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                          </a>
-                          <a
-                            href="https://www.ilovepdf.com/pdf_to_word"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-bold hover:bg-rose-100 active:scale-[0.99] transition-all"
-                          >
-                            <span>iLovePDF ke Word</span>
-                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                          </a>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </section>
 
                 {/* Kartu Terpadu: Judul Latihan + Edit Soal & Kunci Jawaban */}
                 <div className="neon-card rounded-2xl px-1.5 py-3.5 sm:px-2.5 sm:py-4 space-y-4">
