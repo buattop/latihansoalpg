@@ -238,6 +238,28 @@
         0 6px 18px -3px rgba(6, 182, 212, 0.34);
     }
 
+    /* Gaya Kartu Kotak Bank Soal (Tema Clean Light Neon + Outer Glow Aktif) */
+    .neon-bank-card {
+      background: linear-gradient(145deg, #ffffff 0%, #f8fafc 100%);
+      border: 1.5px solid rgba(99, 102, 241, 0.28);
+      box-shadow: 0 3px 12px -4px rgba(15, 23, 42, 0.08);
+    }
+    .neon-bank-card:hover {
+      border-color: rgba(6, 182, 212, 0.72);
+      background: linear-gradient(145deg, #ffffff 0%, rgba(236, 254, 255, 0.7) 100%);
+      box-shadow:
+        0 0 14px rgba(6, 182, 212, 0.22),
+        0 4px 12px -3px rgba(99, 102, 241, 0.18);
+    }
+    .neon-bank-card-active {
+      background: linear-gradient(135deg, rgba(236, 254, 255, 0.96) 0%, rgba(243, 232, 255, 0.94) 100%);
+      border: 2px solid #06b6d4;
+      box-shadow:
+        0 0 0 2px rgba(34, 211, 238, 0.28),
+        0 0 18px rgba(6, 182, 212, 0.48),
+        0 0 28px rgba(139, 92, 246, 0.28);
+    }
+
     /* ======================================================================
        TEMA DARK NEON (KHUSUS MODE KUIZ SOAL — NYAMAN DI MATA + GLOW NEON)
     ====================================================================== */
@@ -1957,6 +1979,7 @@ D. Speedometer`;
       const [currentSavedId, setCurrentSavedId] = useState(null);
       const [isSavingQuiz, setIsSavingQuiz] = useState(false);
       const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+      const [selectedBankQuiz, setSelectedBankQuiz] = useState(null);
       const [duplicateUploadPrompt, setDuplicateUploadPrompt] = useState(null);
 
       // State Bantuan AI Groq & Toast
@@ -2761,6 +2784,7 @@ D. Speedometer`;
             setCurrentSavedId(null);
           }
           setConfirmDeleteId(null);
+          setSelectedBankQuiz((prev) => (prev?.id === id ? null : prev));
           await refreshSavedQuizzes();
           showToast('Soal berhasil dihapus dari memori HP.', 'info');
         } catch (err) {
@@ -2998,6 +3022,133 @@ D. Speedometer`;
             </div>
           )}
 
+          {/* MODAL POP-UP DETAIL KARTU BANK SOAL (TENGAH LAYAR) */}
+          {selectedBankQuiz && (
+            <div
+              className="fixed inset-0 z-40 flex items-center justify-center p-5 bg-slate-950/65 backdrop-blur-md"
+              onClick={() => {
+                setSelectedBankQuiz(null);
+                setConfirmDeleteId(null);
+              }}
+            >
+              <div
+                className="relative max-w-sm w-full neon-toast-pop"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="relative rounded-3xl p-[2px] overflow-hidden shadow-[0_18px_50px_-10px_rgba(6,182,212,0.45)]">
+                  <div className="absolute -inset-[60%] neon-holo-spin neon-holo-border-info" />
+                  <div className="relative z-10 rounded-[22px] bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 px-5 pt-5 pb-6 space-y-4">
+                    {/* Baris Atas Pop-up: Badge Status & Tombol Tutup */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-widest border bg-slate-900/90 border-cyan-500/40 text-cyan-300">
+                        <HardDrive className="w-3 h-3 shrink-0" />
+                        <span>DETAIL BANK SOAL</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedBankQuiz(null);
+                          setConfirmDeleteId(null);
+                        }}
+                        aria-label="Tutup detail bank soal"
+                        className="p-1.5 rounded-full bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white transition-colors"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {/* Nama File Utuh & Informasi Jumlah Soal / Gambar */}
+                    <div className="space-y-2.5 text-left">
+                      <h3 className="text-base sm:text-lg font-black text-white leading-snug break-words">
+                        {selectedBankQuiz.title}
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-700 text-slate-200 font-bold">
+                          {selectedBankQuiz.questionCount} soal
+                        </span>
+                        {selectedBankQuiz.imageCount > 0 && (
+                          <span className="px-2.5 py-1 rounded-lg bg-cyan-950/70 border border-cyan-500/40 text-cyan-300 font-bold">
+                            {selectedBankQuiz.imageCount} bergambar
+                          </span>
+                        )}
+                        {currentSavedId === selectedBankQuiz.id && (
+                          <span className="px-2.5 py-1 rounded-lg bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 font-bold">
+                            Sedang Dibuka
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Tombol Aksi: Kerjakan, Edit, Hapus (dengan Konfirmasi Aman) */}
+                    {confirmDeleteId === selectedBankQuiz.id ? (
+                      <div className="p-3.5 rounded-2xl bg-rose-950/50 border border-rose-500/40 space-y-3">
+                        <p className="text-xs text-rose-200 font-medium text-center leading-relaxed">
+                          Yakin ingin menghapus soal ini dari memori HP?
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSavedQuiz(selectedBankQuiz.id)}
+                            className="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold active:scale-95 transition-all"
+                          >
+                            Ya, Hapus
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 active:scale-95 transition-all"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const targetId = selectedBankQuiz.id;
+                            setSelectedBankQuiz(null);
+                            setConfirmDeleteId(null);
+                            handleLoadSavedQuiz(targetId, true);
+                          }}
+                          className="w-full py-3 rounded-2xl text-white font-extrabold text-sm tracking-wide flex items-center justify-center gap-2 transition-transform active:scale-95 neon-glitter-btn bg-gradient-to-r from-cyan-500 via-indigo-500 to-fuchsia-500"
+                        >
+                          <Play className="w-4 h-4 shrink-0" />
+                          <span>Kerjakan</span>
+                        </button>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const targetId = selectedBankQuiz.id;
+                              setSelectedBankQuiz(null);
+                              setConfirmDeleteId(null);
+                              handleLoadSavedQuiz(targetId, false);
+                            }}
+                            className="py-2.5 rounded-xl neon-dark-btn-outline text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition-all"
+                          >
+                            <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(selectedBankQuiz.id)}
+                            className="py-2.5 rounded-xl bg-rose-950/60 text-rose-300 border border-rose-500/45 hover:bg-rose-900/60 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition-all"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Hapus</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* MODAL NOTIFIKASI MODERN NEON GLITTER */}
           {toast && (
             <div
@@ -3138,7 +3289,7 @@ D. Speedometer`;
               </header>
 
               <main className="max-w-3xl mx-auto px-2 sm:px-4 py-4 sm:py-6 space-y-5 pb-12">
-                {/* Kartu Bank Soal Tersimpan di HP (IndexedDB) */}
+                {/* Kartu Bank Soal Tersimpan di HP (IndexedDB) — Model Grid Kartu Kotak Modern */}
                 {savedQuizzes.length > 0 && (
                   <section className="neon-card rounded-2xl p-4 sm:p-5 space-y-3">
                     <div className="flex items-center justify-between gap-2">
@@ -3148,87 +3299,32 @@ D. Speedometer`;
                       </h2>
                     </div>
 
-                    <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-64 overflow-y-auto p-1.5 -m-1.5">
                       {savedQuizzes.map((item) => {
                         const isCurrent = currentSavedId === item.id;
-                        const isConfirmingDelete = confirmDeleteId === item.id;
+                        const rawTitle = (item.title || 'Latihan Soal').trim();
+
                         return (
-                          <div
+                          <button
                             key={item.id}
-                            className={`rounded-xl p-3 border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
-                              isCurrent
-                                ? 'bg-cyan-50/70 border-cyan-400'
-                                : 'bg-slate-50/80 border-slate-200 hover:border-indigo-300'
+                            type="button"
+                            onClick={() => {
+                              setConfirmDeleteId(null);
+                              setSelectedBankQuiz(item);
+                            }}
+                            title={rawTitle}
+                            className={`h-full min-h-[68px] sm:min-h-[76px] rounded-2xl px-2.5 py-2.5 sm:px-3 sm:py-3 text-center flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
+                              isCurrent ? 'neon-bank-card-active' : 'neon-bank-card'
                             }`}
                           >
-                            <div className="min-w-0">
-                              <p className="font-bold text-slate-800 text-xs sm:text-sm truncate">
-                                {item.title}
-                              </p>
-                              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 mt-0.5">
-                                <span>{item.questionCount} soal</span>
-                                {item.imageCount > 0 && (
-                                  <span className="text-cyan-700 font-semibold">
-                                    • {item.imageCount} bergambar
-                                  </span>
-                                )}
-                                {isCurrent && (
-                                  <span className="px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-800 font-bold text-[10px]">
-                                    Sedang Dibuka
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              {isConfirmingDelete ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteSavedQuiz(item.id)}
-                                    className="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 active:scale-95"
-                                  >
-                                    Ya, Hapus
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteId(null)}
-                                    className="px-2.5 py-1.5 rounded-lg bg-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-300 active:scale-95"
-                                  >
-                                    Batal
-                                  </button>
-                                </>
-                              ) : (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleLoadSavedQuiz(item.id, true)}
-                                    className="px-3 py-1.5 rounded-lg neon-btn-primary text-white text-xs font-bold flex items-center gap-1 active:scale-95"
-                                  >
-                                    <Play className="w-3 h-3" />
-                                    <span>Kerjakan</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleLoadSavedQuiz(item.id, false)}
-                                    title="Buka di Setting"
-                                    className="px-2.5 py-1.5 rounded-lg neon-btn-outline text-xs font-semibold flex items-center gap-1 active:scale-95"
-                                  >
-                                    <Edit3 className="w-3 h-3" />
-                                    <span>Edit</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteId(item.id)}
-                                    title="Hapus dari HP"
-                                    className="p-1.5 rounded-lg bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100 active:scale-95"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          </div>
+                            <span
+                              className={`w-full text-xs font-bold leading-snug whitespace-normal break-words ${
+                                isCurrent ? 'text-indigo-950' : 'text-slate-800'
+                              }`}
+                            >
+                              {rawTitle}
+                            </span>
+                          </button>
                         );
                       })}
                     </div>
