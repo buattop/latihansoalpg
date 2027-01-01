@@ -3432,10 +3432,10 @@ D. Speedometer`;
 
                 {/* Kartu Terpadu: Judul Latihan + Edit Soal & Kunci Jawaban */}
                 <div className="neon-card rounded-2xl px-1.5 py-3.5 sm:px-2.5 sm:py-4 space-y-4">
-                  {/* Bagian Atas: Nama file soal (Terkunci / Otomatis dari File, Tipografi Identik dengan Edit Soal & Kunci Jawaban) */}
+                  {/* Bagian Atas: Nama file soal (Terkunci / Otomatis dari File, Tipografi Identik 16px dengan Edit Soal & Kunci Jawaban) */}
                   <div className="space-y-1.5 px-1.5 sm:px-2 pb-3.5 border-b border-indigo-100/90">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h2 className="font-sans font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base leading-snug tracking-normal">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="font-sans text-[16px] font-bold text-slate-900 leading-snug tracking-normal flex items-center gap-2">
                         <FileText className="w-4 h-4 text-blue-600 shrink-0" />
                         <span>Nama file soal</span>
                       </h2>
@@ -3455,7 +3455,7 @@ D. Speedometer`;
                           setEditingQuestionId(null);
                           showToast('Contoh soal berhasil dimuat!', 'success');
                         }}
-                        className="text-xs font-bold text-indigo-600 hover:text-cyan-600 underline underline-offset-2"
+                        className="text-xs font-bold text-indigo-600 hover:text-cyan-600 underline underline-offset-2 shrink-0 whitespace-nowrap"
                       >
                         Muat Contoh Soal
                       </button>
@@ -3473,7 +3473,7 @@ D. Speedometer`;
 
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2 px-1.5 sm:px-2">
-                      <h2 className="font-sans font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base leading-snug tracking-normal">
+                      <h2 className="font-sans text-[16px] font-bold text-slate-900 leading-snug tracking-normal flex items-center gap-2">
                         <BookOpen className="w-4 h-4 text-indigo-600 shrink-0" />
                         <span>
                           Edit Soal &amp; Kunci Jawaban{' '}
