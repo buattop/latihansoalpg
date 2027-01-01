@@ -3275,7 +3275,7 @@ D. Speedometer`;
                       <h1 className="font-display text-[18px] sm:text-[22px] font-extrabold text-white tracking-wide truncate leading-tight drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]">
                         Latihan Soal Khusus PG
                       </h1>
-                      <p className="text-[14px] sm:text-[16px] text-white/95 font-bold leading-snug drop-shadow-[0_1px_2px_rgba(0,0,0,0.55)]">
+                      <p className="text-[15px] sm:text-[16px] text-white/95 font-bold leading-snug drop-shadow-[0_1px_2px_rgba(0,0,0,0.55)]">
                         Special app to:{' '}
                         <RainbowNameText text="Devina, Farrel, Kiano" />
                         . Semangat ya belajarnya..
@@ -3335,26 +3335,6 @@ D. Speedometer`;
                       <FileText className="w-4 h-4 text-cyan-600 shrink-0" />
                       <span>Unggah Soal PG</span>
                     </h2>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const sampleParsed = parseQuizText(SAMPLE_QUIZ_TEXT);
-                        setQuizTitle('Latihan Soal Pengetahuan Umum');
-                        setRawText(SAMPLE_QUIZ_TEXT);
-                        setQuestions(sampleParsed);
-                        setReadingContext('');
-                        setCurrentSavedId(null);
-                        setHasUnsavedTextChanges(false);
-                        setNeedsSaveBeforeStart(false);
-                        setHasKeyUpdate(false);
-                        setShowRawEditor(false);
-                        setEditingQuestionId(null);
-                        showToast('Contoh soal berhasil dimuat!', 'success');
-                      }}
-                      className="text-xs font-bold text-indigo-600 hover:text-cyan-600 underline underline-offset-2"
-                    >
-                      Muat Contoh Soal
-                    </button>
                   </div>
 
                   {/* Zona Unggah File Word (.docx) & Teks (.txt) */}
@@ -3388,10 +3368,7 @@ D. Speedometer`;
                         <p className="text-sm sm:text-base font-extrabold text-slate-900">
                           {isParsingFile
                             ? 'Sedang membaca dokumen soal...'
-                            : 'Klik/Unggah SOAL file Word (.docx / .txt)'}
-                        </p>
-                        <p className="text-xs text-slate-500 max-w-md">
-                          Mendukung file Microsoft Word <strong>.docx</strong> (otomatis membaca gambar &amp; kunci bertanda) dan file teks <strong>.txt</strong>.
+                            : 'Unggah SOAL format Word (.docx / .txt)'}
                         </p>
                       </div>
                     </button>
@@ -3406,7 +3383,7 @@ D. Speedometer`;
                     >
                       <span className="flex items-center gap-1.5">
                         <Info className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                        <span>Punya soal dalam bentuk PDF? Lihat cara cepat ubah ke Word (.docx)</span>
+                        <span>Soal PDF? Cara ubah ke Word (.docx)</span>
                       </span>
                       <ChevronDown
                         className={`w-4 h-4 text-blue-600 shrink-0 transition-transform duration-200 ${
@@ -3455,15 +3432,34 @@ D. Speedometer`;
 
                 {/* Kartu Terpadu: Judul Latihan + Edit Soal & Kunci Jawaban */}
                 <div className="neon-card rounded-2xl px-1.5 py-3.5 sm:px-2.5 sm:py-4 space-y-4">
-                  {/* Bagian Atas: Nama File / Soal (Terkunci / Otomatis dari File, Ukuran Font Sama dengan Label) */}
+                  {/* Bagian Atas: Nama file soal (Terkunci / Otomatis dari File, Tipografi Identik dengan Edit Soal & Kunci Jawaban) */}
                   <div className="space-y-1.5 px-1.5 sm:px-2 pb-3.5 border-b border-indigo-100/90">
-                    <label
-                      htmlFor="quiz-title-input"
-                      className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base"
-                    >
-                      <FileText className="w-4 h-4 text-blue-600 shrink-0" />
-                      <span>Nama File / Soal</span>
-                    </label>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h2 className="font-sans font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base leading-snug tracking-normal">
+                        <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                        <span>Nama file soal</span>
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const sampleParsed = parseQuizText(SAMPLE_QUIZ_TEXT);
+                          setQuizTitle('Latihan Soal Pengetahuan Umum');
+                          setRawText(SAMPLE_QUIZ_TEXT);
+                          setQuestions(sampleParsed);
+                          setReadingContext('');
+                          setCurrentSavedId(null);
+                          setHasUnsavedTextChanges(false);
+                          setNeedsSaveBeforeStart(false);
+                          setHasKeyUpdate(false);
+                          setShowRawEditor(false);
+                          setEditingQuestionId(null);
+                          showToast('Contoh soal berhasil dimuat!', 'success');
+                        }}
+                        className="text-xs font-bold text-indigo-600 hover:text-cyan-600 underline underline-offset-2"
+                      >
+                        Muat Contoh Soal
+                      </button>
+                    </div>
                     <input
                       id="quiz-title-input"
                       type="text"
@@ -3477,7 +3473,7 @@ D. Speedometer`;
 
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2 px-1.5 sm:px-2">
-                      <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base">
+                      <h2 className="font-sans font-bold text-slate-900 flex items-center gap-2 text-sm sm:text-base leading-snug tracking-normal">
                         <BookOpen className="w-4 h-4 text-indigo-600 shrink-0" />
                         <span>
                           Edit Soal &amp; Kunci Jawaban{' '}
@@ -3949,44 +3945,38 @@ D. Speedometer`;
                 {/* HEADER TERKUNCI DIAM (CYBER GLASS + GARIS LASER NEON) */}
                 <div className="shrink-0 z-10 relative neon-cyber-header text-slate-100">
                   <div className="px-4 sm:px-5 pt-2.5 pb-2.5 sm:pt-3.5 sm:pb-3">
-                    <div className="flex items-center justify-between gap-2 mb-1.5 sm:mb-2">
-                      <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-start justify-between gap-2 mb-2">
+                      <div className="flex items-start gap-2 min-w-0 flex-1">
                         <button
                           type="button"
                           onClick={() => setActiveMode('studio')}
                           title="Kembali ke Setting"
                           aria-label="Kembali ke Setting"
-                          className="sm:hidden flex items-center justify-center bg-slate-800/90 hover:bg-slate-800 border border-cyan-400/55 text-cyan-300 shadow-[0_0_10px_rgba(34,211,238,0.25)] active:scale-95 w-8 h-8 rounded-xl transition-all shrink-0"
+                          className="sm:hidden flex items-center justify-center bg-slate-800/90 hover:bg-slate-800 border border-cyan-400/55 text-cyan-300 shadow-[0_0_10px_rgba(34,211,238,0.25)] active:scale-95 w-8 h-8 rounded-xl transition-all shrink-0 mt-0.5"
                         >
                           <ChevronsLeft className="w-5 h-5" />
                         </button>
-                        <h2 className="font-bold text-sm sm:text-base truncate text-white">{quizTitle}</h2>
+                        <h2 className="font-bold text-sm sm:text-base leading-snug whitespace-normal break-words text-white">
+                          {quizTitle}
+                        </h2>
                       </div>
                       {!isFinished && (
                         <button
                           type="button"
                           onClick={() => setShowNavModal(true)}
-                          className="flex items-center gap-1.5 bg-slate-800/85 hover:bg-slate-800 border border-cyan-400/45 text-cyan-300 shadow-[0_0_10px_rgba(34,211,238,0.2)] px-2.5 py-1 rounded-xl text-xs font-semibold transition-colors shrink-0"
+                          title="Lihat daftar nomor soal"
+                          className="flex items-center gap-1 bg-slate-800/85 hover:bg-slate-800 border border-cyan-400/55 text-slate-200 shadow-[0_0_12px_rgba(34,211,238,0.25)] px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors shrink-0 mt-0.5"
                         >
-                          <Grid className="w-3.5 h-3.5" />
-                          <span>
-                            {currentIndex + 1}/{questions.length}
-                          </span>
+                          <span>Terjawab:</span>
+                          <strong className="text-emerald-300">
+                            {answeredCount}/{questions.length}
+                          </strong>
                         </button>
                       )}
                     </div>
 
                     {!isFinished && (
                       <div>
-                        <div className="flex justify-between text-[11px] text-slate-300 mb-1.5 font-medium">
-                          <span>
-                            Soal Nomor <strong className="text-cyan-300">{currentIndex + 1}</strong>
-                          </span>
-                          <span>
-                            Terjawab: <strong className="text-emerald-300">{answeredCount}/{questions.length}</strong>
-                          </span>
-                        </div>
-
                         <div className="w-full h-1.5 bg-slate-800/90 border border-slate-700/70 rounded-full overflow-hidden">
                           <div
                             className="h-full neon-progress-glow rounded-full transition-all duration-300"
@@ -4037,7 +4027,7 @@ D. Speedometer`;
                           </span>
                           <span className="flex items-center gap-1">
                             <span className="w-2 h-2 rounded-full bg-amber-400 inline-block" />
-                            Terlewat (!)
+                            Belum dijawab
                           </span>
                           <span className="flex items-center gap-1">
                             <span className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_6px_rgba(34,211,238,0.85)] inline-block" />
