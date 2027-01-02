@@ -749,28 +749,34 @@
       return sharedAudioCtx;
     }
 
-    function playPopSound() {
+    function playChimeSound() {
       try {
         const ctx = getAudioContext();
         if (!ctx) return;
 
         const now = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
+        const notes = [
+          { freq: 523.25, start: 0.0, dur: 0.16, vol: 0.16 }, // C5 lembut
+          { freq: 783.99, start: 0.075, dur: 0.24, vol: 0.18 } // G5 manis
+        ];
 
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(280, now);
-        osc.frequency.exponentialRampToValueAtTime(760, now + 0.085);
+        notes.forEach(({ freq, start, dur, vol }) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
 
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(0.3, now + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + start);
 
-        osc.connect(gain);
-        gain.connect(ctx.destination);
+          gain.gain.setValueAtTime(0.001, now + start);
+          gain.gain.linearRampToValueAtTime(vol, now + start + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + start + dur);
 
-        osc.start(now);
-        osc.stop(now + 0.12);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+
+          osc.start(now + start);
+          osc.stop(now + start + dur + 0.02);
+        });
       } catch (e) {}
     }
 
@@ -2965,7 +2971,6 @@ D. Speedometer`;
       // HANDLER MODE KUIZ SOAL (PILIH JAWABAN, NAVIGASI, SWIPE, & SKOR)
       // ======================================================================
       const handleSelectAnswer = (questionId, optionLabel) => {
-        playPopSound();
         setUserAnswers((prev) => ({ ...prev, [questionId]: optionLabel }));
       };
 
@@ -2982,6 +2987,7 @@ D. Speedometer`;
             return;
           }
           if (otherUnansweredIndex !== undefined) {
+            playChimeSound();
             setCurrentIndex(otherUnansweredIndex);
             return;
           }
@@ -2989,6 +2995,7 @@ D. Speedometer`;
           return;
         }
         if (currentIndex < questions.length - 1) {
+          playChimeSound();
           setCurrentIndex((prev) => prev + 1);
         }
       };
