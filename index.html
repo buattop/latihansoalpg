@@ -256,34 +256,43 @@
       box-shadow: 0 2px 6px rgba(6, 182, 212, 0.12);
     }
     .neon-bank-card-active {
-      background: #ffffff;
-      border: 2.5px solid #06b6d4;
-      box-shadow:
-        0 0 0 2px rgba(6, 182, 212, 0.18),
-        0 2px 10px rgba(6, 182, 212, 0.25);
+      background: #ecfeff;
+      border: 2px solid #06b6d4;
+      box-shadow: 0 3px 12px -2px rgba(6, 182, 212, 0.28);
       -webkit-tap-highlight-color: transparent;
       outline: none;
     }
 
-    /* Gaya Bar Navigasi 3 Tab Home Screen (Kapsul Menyatu + Aksen Toska) */
+    /* Gaya Bar Navigasi 3 Tab Home Screen (Kapsul Menyatu + Bingkai Pelangi) */
     .neon-tab-shell {
       background: rgba(241, 245, 249, 0.96);
       border: 1.5px solid rgba(99, 102, 241, 0.22);
       box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.06);
     }
     .neon-tab-active {
-      background: #ffffff;
-      border: 1.5px solid #06b6d4;
+      border: 2px solid transparent;
+      background:
+        linear-gradient(#ffffff, #ffffff) padding-box,
+        linear-gradient(
+          90deg,
+          #ff6b6b 0%,
+          #ffa94d 14%,
+          #ffe066 28%,
+          #69db7c 42%,
+          #38d9a9 56%,
+          #4dabf7 70%,
+          #748ffc 82%,
+          #da77f2 92%,
+          #f783ac 100%
+        ) border-box;
       color: #0e7490;
-      box-shadow:
-        0 2px 10px -2px rgba(6, 182, 212, 0.30),
-        0 0 0 1px rgba(6, 182, 212, 0.14);
+      box-shadow: 0 3px 12px -2px rgba(116, 143, 252, 0.30);
       -webkit-tap-highlight-color: transparent;
       outline: none;
     }
     .neon-tab-idle {
       background: transparent;
-      border: 1.5px solid transparent;
+      border: 2px solid transparent;
       color: #475569;
       -webkit-tap-highlight-color: transparent;
       outline: none;
@@ -2006,7 +2015,7 @@ D. Speedometer`;
     // ========================================================================
     function App() {
       const [activeMode, setActiveMode] = useState('studio');
-      const [studioTab, setStudioTab] = useState('bank'); // 'upload' | 'edit' | 'bank'
+      const [studioTab, setStudioTab] = useState('upload'); // 'upload' | 'edit' | 'bank'
       const [quizTitle, setQuizTitle] = useState('');
       const [rawText, setRawText] = useState('');
       const [questions, setQuestions] = useState([]);
@@ -2102,8 +2111,22 @@ D. Speedometer`;
         }
       };
 
+      // Cek isi Bank Soal sekali saat aplikasi pertama kali dibuka untuk menentukan tab awal
       useEffect(() => {
-        refreshSavedQuizzes();
+        let isMounted = true;
+        (async () => {
+          try {
+            const list = await getSavedQuizzesList();
+            if (!isMounted) return;
+            setSavedQuizzes(list);
+            setStudioTab(list.length > 0 ? 'bank' : 'upload');
+          } catch (err) {
+            if (isMounted) setStudioTab('upload');
+          }
+        })();
+        return () => {
+          isMounted = false;
+        };
       }, []);
 
       const clearBankLongPress = () => {
@@ -3497,8 +3520,8 @@ D. Speedometer`;
                     <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-cyan-50/75 border border-cyan-200/80 text-[11px] sm:text-xs text-slate-750 leading-snug">
                       <Info className="w-3.5 h-3.5 text-cyan-600 shrink-0" />
                       <span>
-                        <strong className="text-slate-800">Ketuk</strong> untuk mulai kuis •{' '}
-                        <strong className="text-slate-800">Tahan lama</strong> untuk edit / hapus soal.
+                        <strong className="text-slate-800">Ketuk</strong>: mulai kuis •{' '}
+                        <strong className="text-slate-800">Tahan lama</strong>: edit/hapus soal.
                       </span>
                     </div>
 
