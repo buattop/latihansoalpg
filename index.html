@@ -2169,6 +2169,8 @@ D. Speedometer`;
           longPressTriggeredRef.current = false;
           return;
         }
+        // Aktifkan konteks audio langsung saat ketukan agar suara tidak diblokir browser HP
+        getAudioContext();
         handleLoadSavedQuiz(item.id, true);
       };
 
@@ -2910,6 +2912,7 @@ D. Speedometer`;
               showToast('Kuis ini masih ada kunci yang kosong. Lengkapi dulu di tab Edit Soal ya!', 'info');
               return;
             }
+            playFanfareSound();
             setCurrentIndex(0);
             setUserAnswers({});
             setVisitedIndices(new Set([0]));
